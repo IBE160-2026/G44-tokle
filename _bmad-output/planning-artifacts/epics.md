@@ -26,6 +26,8 @@ Requirement IDs are the PRD's own (FR-1 to FR-24; FR-15 keeps its old number and
 - Inside stage 3, Epic 8 slips before Epic 7. A partial stage 3 is fine; whatever is left out is stated in the README and logged with the reason. Because stage 3 can stop after any story, each stage 3 story ends with all tests passing and the README updated (NFR-12).
 - Edvard's five Domain definitions and 50 blind hand labels (Story 7.2's first step) are done early, in the Epic 1 week, and committed before any labeller runs on those Markets (Edvard, 2026-10-24).
 
+- **Story 9.1 before Story 6.3** (Edvard, 2026-11-28): on the afternoon of 28 November, with Story 6.2 merged and three days left to the code stop, Edvard asked for a Dockerfile before Story 6.3 (Epic 9, added that day). It changes no code under `src/`, so it adds nothing to what the code stop has to protect, but it takes that afternoon from Epic 6, whose target was 29 November to 1 December. Epic 6's own rule is unchanged: whatever of it is not reached is stated in the README.
+
 ## Requirements Inventory
 
 ### Functional Requirements
@@ -1435,23 +1437,24 @@ So that it starts the same way on my machine as on the author's, with no Python 
 **When** `docker build -t liquidoracle .` and then `docker run --rm -p 127.0.0.1:8044:8080 liquidoracle` are run
 **Then** http://127.0.0.1:8044 shows the app in Offline Mode with the Sample Dataset loaded, and the sharp trader's Verdict page says "Skilled (high confidence)" (NFR-1, FR-14)
 **And** a CI job runs these two commands as written in the README on every push and checks that page (AD-17)
-**And** an offline Scan started in the container finishes, and its Watchlist and Hold-up Test open (FR-16, FR-17).
+**And** an offline Scan started in the container finishes, covers the 1,000 coin-flippers, and its Watchlist and Hold-up Test open; the CI job checks this too (FR-16, FR-17; review, 2026-11-28: a Scan also finishes on half a Sample Dataset, so its size is checked).
 
 **Given** the container
 **When** the app starts in it
 **Then** it still binds 127.0.0.1 only; a forwarder in the container passes the published port to it, and the README's command publishes that port on the reader's own computer only (AD-23, NFR-3; Edvard, 2026-11-28: rejected a `--host` flag)
+**And** the README states the limit: the forwarder listens on every address of the container, so publishing the port without `127.0.0.1:` opens the app to the network, and other containers on the same Docker network can reach it (review, 2026-11-28)
 **And** a POST from another site is refused as outside the container (Story 4.4)
 **And** Ctrl+C and `docker stop` stop it within a few seconds.
 
 **Given** the image
 **When** its files are listed
-**Then** only `pyproject.toml`, `uv.lock`, `.python-version`, `README.md`, `src/` and `sample_data/` came from the repository: no `.env`, no `instance/`, no git history (NFR-5)
+**Then** only `pyproject.toml`, `uv.lock`, `.python-version`, `README.md`, `src/` and `sample_data/` came from the repository: no `.env`, no `instance/`, no git history (NFR-5); a `.env` or local notes saved inside `src/` or `sample_data/` stay out too, and the CI job plants such files and checks (review, 2026-11-28)
 **And** its packages are the lockfile's, without the test-only ones, and the app runs as a user that is not root.
 
 **Given** the README
 **When** the container section is read
-**Then** it gives the prerequisite, the two commands, the address, how to stop, how to use another port, how to keep Scans between starts, how to start live mode, and that pages show UTC unless a time zone is given
-**And** it says what was tried and what was not: built and started on Linux (CI, and Docker inside WSL on the author's PC), not with Docker Desktop on Windows or macOS (Edvard chose WSL over Docker Desktop, 2026-11-28).
+**Then** it gives the prerequisite, the two commands, the address, how to stop, how to use another port, how to keep Scans between starts (and how to reload the Sample Dataset into a kept volume after a newer build), how to start live mode, how to give the container a `.env`, and that pages show UTC unless a time zone is given
+**And** it says what was tried and what was not: built and started on Linux (CI on an x86 and on an ARM runner, and Docker inside WSL on the author's PC), not with Docker Desktop on Windows or macOS (Edvard chose WSL over Docker Desktop, and after the review added the ARM runner, 2026-11-28).
 
 **Given** this story
 **When** it is done
