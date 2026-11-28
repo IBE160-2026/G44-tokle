@@ -257,6 +257,7 @@ Arrows are the only allowed imports. `core` imports only `records`, the standard
   - `pyproject.toml` sets `addopts = "--disable-socket"`, so every test runs with sockets blocked. Tests that go online live in `tests/online/`, are marked, and never run in CI.
   - GitHub Actions runs `uv sync --locked` then `uv run pytest` on every push, on Windows, macOS and Linux × Python 3.12 and 3.14.
   - One more job runs the README's three commands as shell steps on a fresh checkout, then requests one Sample Wallet's Verdict page and checks its expected Verdict text.
+  - One more job builds the container image from a fresh checkout with the README's two Docker commands, starts it, and checks the same Verdict text (Story 9.1; Edvard, 2026-11-28). The tests do not run in the container.
   - `.python-version` names the Python that `uv` installs.
   - Browser tests live in `tests/browser/` (Playwright for Python, a dev dependency). They start the app on 127.0.0.1 and drive the Chrome or Edge already installed; sockets there are allowed to 127.0.0.1 only, never to the network, and every request a page makes outside the app is blocked and fails the test. With `CI` set (GitHub sets `CI=true`) a browser that cannot start fails the run; on a computer without `CI` the tests skip and say which browsers were tried. (Edvard, 2026-11-24, Story 3.4: a green check on GitHub must mean the browser tests ran.)
   - Checks that repeat a whole test 1,000 times (FR-5 coin-flippers, FR-17 and FR-18 planted runs) are marked `slow`. They run in full once per push on Linux with Python 3.14; the other five jobs run the same checks with 100 repetitions. Only the number of repetitions drops: each test still uses 10,000 Simulations, and the determinism checks run unchanged on every job (same Seed gives identical results; two `PYTHONHASHSEED` subprocess runs agree; and a stored golden result, the exact count of Simulations at or above the Real PnL for fixed Wallets and a fixed Seed, is reproduced on every system). Why: float ordering is exactly what differs between systems (the tie bug), so every system must prove it matches. (Edvard, 2026-10-24.)
@@ -318,6 +319,7 @@ Arrows are the only allowed imports. `core` imports only `records`, the standard
 - **Binds:** PRD s8 Runs locally; SM-2
 - **Prevents:** the examiner hitting macOS AirPlay on port 5000; the Werkzeug debugger exposed; a second loader of `.env`.
 - **Rule:** `liquidoracle run` binds to 127.0.0.1 only, on the setting `PORT` (default 8044 `[ASSUMPTION]`, not 5000), with debug and the reloader off and `load_dotenv=False`. It is the only place the worker starts (AD-5).
+- **In the container (Story 9.1; Edvard, 2026-11-28):** the rule holds unchanged. The app binds 127.0.0.1 inside the container, which a port published by Docker cannot reach, so a forwarder (socat) in the container listens on port 8080 and passes each connection to 127.0.0.1:8044. It cannot listen on 8044 itself: the app's start check would find it there and refuse to start. The README's run command publishes the port on the reader's own computer only (`-p 127.0.0.1:8044:8080`). The default command is `liquidoracle run --offline`; the image is built from an allowlist (`.dockerignore`), so `.env` and `instance/` never enter it, and the app runs as a user that is not root. Rejected: a `--host` flag, which would let the app listen on the network when asked.
 
 ### AD-24 — Price history sits behind one client function and is captured early
 
@@ -376,6 +378,7 @@ Arrows are the only allowed imports. `core` imports only `records`, the standard
 | pytest-socket | 0.8.1 |
 | Playwright for Python (dev only, browser tests) | 1.64.1 |
 | GitHub Actions: setup-uv, checkout | v10.3.0, v7.0.1 |
+| Container (optional, Story 9.1) | base image `python:3.14-slim`, uv 0.13.4, socat from Debian |
 | Language model | `claude-haiku-5-5` |
 | IBM Plex Serif (static WOFF2) | @ibm/plex-serif 2.0.0 |
 | Polymarket APIs | Data API v2, Gamma, CLOB `/prices-history` and `/v2/prices-history` |
@@ -397,6 +400,7 @@ G44-tokle/
   spike/               # data spike and architecture probes (historical, not imported)
   .github/workflows/   # CI (AD-17)
   pyproject.toml  uv.lock  .python-version  .env.example  README.md
+  Dockerfile  .dockerignore   # the container way to start (AD-17, AD-23; Story 9.1)
 ```
 
 ```mermaid

@@ -68,9 +68,9 @@ Requirement IDs are the PRD's own (FR-1 to FR-24; FR-15 keeps its old number and
 
 ### NonFunctional Requirements
 
-- NFR-1 Runnable from the README (PRD §8): from a fresh clone with uv installed, the app starts in at most 3 documented commands (install, load the Sample Dataset, start). The README lists prerequisites, exact commands, the address to open, how keys are set in `.env`, and each JavaScript file and what it does. A CI job runs these commands on a fresh checkout and checks a Sample Wallet's Verdict.
+- NFR-1 Runnable from the README (PRD §8): from a fresh clone with uv installed, the app starts in at most 3 documented commands (install, load the Sample Dataset, start). The README lists prerequisites, exact commands, the address to open, how keys are set in `.env`, and each JavaScript file and what it does. A CI job runs these commands on a fresh checkout and checks a Sample Wallet's Verdict. A second, optional way is a container: two Docker commands start the app in Offline Mode with the Sample Dataset loaded, checked by a CI job on Linux (Story 9.1, 2026-11-28).
 - NFR-2 Runs on Windows, macOS and Linux (PRD §8, AD-17): GitHub Actions on every push, three systems × Python 3.12 and 3.14; the whole suite runs network-blocked; any failing run fails the build.
-- NFR-3 Runs locally (PRD §8, AD-23): a web page on the user's laptop, bound to 127.0.0.1, port 8044 `[ASSUMPTION]`, debug and reloader off; not hosted.
+- NFR-3 Runs locally (PRD §8, AD-23): a web page on the user's laptop, bound to 127.0.0.1, port 8044 `[ASSUMPTION]`, debug and reloader off; not hosted. In the container the app binds 127.0.0.1 too, behind a forwarder, and the port is published on the reader's own computer only (Story 9.1).
 - NFR-4 Database (PRD §8, course requirement): cached Polymarket data, Domain labels, Scans and Watchlists in SQLite.
 - NFR-5 Secrets (PRD §8): the model key only in `.env`, never committed; `.env.example` kept current; the key is never logged.
 - NFR-6 Polite to Polymarket (PRD §8, AD-3): a stored lookup makes 0 network calls; at most 5 requests per second `[ASSUMPTION]`, one setting that can be turned down, values above 5 refused at startup.
@@ -109,7 +109,7 @@ From the architecture spine (binding) and `spike/FINDINGS.md`:
 - AD-20: one random draw per Market across all Wallets in a test; negative-risk events and ladders share a draw; undetected links measured and shown above 20%; planted ladder test; Copy Test shared-Markets count and planted gate.
 - AD-21: the fixed Scan funnel and what the Scan page states.
 - AD-22: every result carries a scope (`lookup`, `scan_whole`, `scan_before`, `holdup_after`, `…/domain:x`), `scan_id`, cut-off, Seed and `fetch_id`; pages read by the full key.
-- AD-23: serving rules (127.0.0.1, `PORT` 8044, no debug or reloader, `load_dotenv=False`).
+- AD-23: serving rules (127.0.0.1, `PORT` 8044, no debug or reloader, `load_dotenv=False`); in the container the same, behind a forwarder on port 8080 (Story 9.1).
 - AD-24: one price-history client function (old CLOB route with 1-minute data, else `/v2/prices-history` with `bucket_seconds=60`; never coarser); `price_at(points, t)` = last point at or before t, at most 2 minutes old; windows never expire.
 - AD-25: every number phrase from `core/phrases.py`; Domain phrases use the Bonferroni-adjusted p; `core` returns chart bins and the exact marker count.
 - Conventions: Glossary names in code; lower-case proxy address, `condition_id`, `token_id`; UTC epoch seconds; money as float rounded only for display, tests to the cent; typed errors turned into EXPERIENCE.md messages; one progress JSON contract; settings never read deep in the code; standard logging, never the key; one banned-words list.
@@ -236,6 +236,10 @@ The user sees a Domain table on the Verdict page, with or without a model key.
 ### Epic 8: Bots and plain-language explanations (S3, parked 20 Nov: only after Epic 7, if all of stage 2 is done before 1 Dec)
 The user sees a market-maker Flag where it applies and a checked Explanation of at most 60 words.
 **FRs covered:** FR-22, FR-23, FR-24
+
+### Epic 9: Start it the same way anywhere (added 28 Nov, before Story 6.3)
+A reader with Docker and nothing else builds one image and starts the app in Offline Mode, the same on any machine. Outside the stages: it adds no feature of the app and changes no code under `src/`.
+**NFRs covered:** NFR-1 (second way), NFR-3
 
 ## Epic 1: Check a synthetic Wallet offline
 
@@ -1414,5 +1418,43 @@ So that it reads naturally without ever claiming more than the test shows.
 **Then** the share of Explanations replaced is reported in the README, whichever way it comes out, with no target (SM-7, SM-C3).
 
 **If stage 3 stops here:** the full stage 3.
+
+## Epic 9: Start it the same way anywhere
+
+Added on 28 November 2026 at Edvard's request, before Story 6.3: "a dockerfile so anyone can start the app the same way on a clean machine, offline mode by default", tested from scratch. It is a second, optional way to start the app (PRD §8); the three uv commands stay the first, and nothing under `src/` or `tests/` changes. It was built before the code freeze of 1 December.
+
+### Story 9.1: Run in a container
+
+As an examiner with Docker and nothing else installed,
+I want to build one image and start the app with one command,
+So that it starts the same way on my machine as on the author's, with no Python or uv to set up.
+
+**Acceptance Criteria:**
+
+**Given** a fresh checkout and Docker
+**When** `docker build -t liquidoracle .` and then `docker run --rm -p 127.0.0.1:8044:8080 liquidoracle` are run
+**Then** http://127.0.0.1:8044 shows the app in Offline Mode with the Sample Dataset loaded, and the sharp trader's Verdict page says "Skilled (high confidence)" (NFR-1, FR-14)
+**And** a CI job runs these two commands as written in the README on every push and checks that page (AD-17)
+**And** an offline Scan started in the container finishes, and its Watchlist and Hold-up Test open (FR-16, FR-17).
+
+**Given** the container
+**When** the app starts in it
+**Then** it still binds 127.0.0.1 only; a forwarder in the container passes the published port to it, and the README's command publishes that port on the reader's own computer only (AD-23, NFR-3; Edvard, 2026-11-28: rejected a `--host` flag)
+**And** a POST from another site is refused as outside the container (Story 4.4)
+**And** Ctrl+C and `docker stop` stop it within a few seconds.
+
+**Given** the image
+**When** its files are listed
+**Then** only `pyproject.toml`, `uv.lock`, `.python-version`, `README.md`, `src/` and `sample_data/` came from the repository: no `.env`, no `instance/`, no git history (NFR-5)
+**And** its packages are the lockfile's, without the test-only ones, and the app runs as a user that is not root.
+
+**Given** the README
+**When** the container section is read
+**Then** it gives the prerequisite, the two commands, the address, how to stop, how to use another port, how to keep Scans between starts, how to start live mode, and that pages show UTC unless a time zone is given
+**And** it says what was tried and what was not: built and started on Linux (CI, and Docker inside WSL on the author's PC), not with Docker Desktop on Windows or macOS (Edvard chose WSL over Docker Desktop, 2026-11-28).
+
+**Given** this story
+**When** it is done
+**Then** `git diff` against main shows no change under `src/` or `tests/`, and all tests pass as before.
 
 
