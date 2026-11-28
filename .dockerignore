@@ -1,0 +1,15 @@
+# An allowlist: nothing enters the image unless it is named here (Story 9.1, NFR-5).
+# So a .env, instance/, .git or local notes in the repository folder stay out, whatever is added to it later.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!README.md
+!src
+!sample_data
+
+# The two folders above are taken whole, so the same kinds of file are named again for inside them.
+**/__pycache__
+**/.env
+**/.env.*
+**/*.local.md

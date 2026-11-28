@@ -2,6 +2,7 @@
 # Every test runs with the network blocked. Slow checks repeat 1,000 times on Linux / Python 3.14
 # and 100 times on the other five jobs; any failing job fails the build.
 # A second job runs the README's three commands on a fresh checkout and checks one Verdict page (Story 1.7).
+# A third does the same with the README's two Docker commands (Story 9.1).
 name: Tests
 
 on:
@@ -89,3 +90,117 @@ jobs:
           else
             echo "Expected 'Skilled (high confidence)' on the sharp trader's page."; cat verdict.html; cat server.log; exit 1
           fi
+
+  docker:
+    # NFR-1, AD-17 (Story 9.1): the README's two Docker commands, exactly as written there, on a fresh
+    # checkout; then the sharp trader's Verdict page must say "Skilled (high confidence)".
+    # The tests do not run in the container. This job checks that the image builds, what is in it, that the
+    # app starts in it, that an offline Scan runs there, and that it stops at once.
+    # It runs on two kinds of processor: x86, and ARM, which is what Docker builds for on a newer Mac
+    # (Edvard, 2026-11-28, after the review).
+    name: README Docker commands · Offline Mode · ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # A fresh checkout holds nothing private, so a check of what is in the image would prove nothing.
+      # These files stand in for a reader's own; none of them may reach the image (.dockerignore).
+      - name: Plant files that must stay out of the image
+        shell: bash
+        run: |
+          echo "ANTHROPIC_API_KEY=not-a-real-key" > .env
+          echo "ANTHROPIC_API_KEY=not-a-real-key" > src/.env
+          mkdir -p instance && echo "not a database" > instance/live.db
+          echo "private" > notes.local.md
+          echo "private" > sample_data/notes.local.md
+
+      - name: "README Docker command 1: docker build -t liquidoracle ."
+        run: docker build -t liquidoracle .
+
+      - name: "README Docker command 2: docker run --rm -p 127.0.0.1:8044:8080 liquidoracle, then open the sharp trader"
+        shell: bash
+        run: |
+          docker run --rm -p 127.0.0.1:8044:8080 liquidoracle > server.log 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8044/ > /dev/null && break
+            sleep 1
+          done
+          address=$(docker run --rm --entrypoint python liquidoracle -c "from liquidoracle.data.synthetic import address_of; print(address_of('sharp-trader'))")
+          curl -sf "http://127.0.0.1:8044/wallet/$address" > verdict.html || { cat server.log; exit 1; }
+          if grep -q "Skilled (high confidence)" verdict.html; then
+            echo "The sharp trader's Verdict page says Skilled (high confidence)."
+          else
+            echo "Expected 'Skilled (high confidence)' on the sharp trader's page."; cat verdict.html; cat server.log; exit 1
+          fi
+          curl -sf http://127.0.0.1:8044/ > start.html || { cat server.log; exit 1; }
+          grep -q "Offline Mode" start.html || { echo "Expected the start page to say Offline Mode."; cat server.log; exit 1; }
+
+      - name: "In the image: only the allowed files, no test-only packages, not root"
+        shell: bash
+        run: |
+          container=$(docker ps -q --filter ancestor=liquidoracle)
+          [ -n "$container" ] || { echo "The container is not running."; cat server.log; exit 1; }
+          expected=".python-version .venv README.md instance pyproject.toml sample_data src uv.lock "
+          files=$(docker exec "$container" sh -c 'ls -A /app | sort | tr "\n" " "')
+          [ "$files" = "$expected" ] || { echo "Expected /app to hold '$expected' but it holds '$files'."; exit 1; }
+          planted=$(docker exec "$container" sh -c 'find /app -path /app/.venv -prune -o \( -name ".env*" -o -name "*.local.md" -o -name "live.db" \) -print')
+          [ -z "$planted" ] || { echo "Planted files reached the image: $planted"; exit 1; }
+          extras=$(docker exec "$container" python -c "import importlib.util as u; print(' '.join(n for n in ('pytest', 'pytest_socket', 'playwright') if u.find_spec(n)))")
+          [ -z "$extras" ] || { echo "Test-only packages are in the image: $extras"; exit 1; }
+          user=$(docker exec "$container" id -un)
+          [ "$user" = "app" ] || { echo "Expected the app to run as 'app', not as '$user'."; exit 1; }
+          echo "/app holds only the allowed files, no planted file, no test-only package; the app runs as 'app'."
+
+      # FR-16, FR-17 in the container. The Scan reads the Sample Dataset's files in the image, which no page
+      # above does. The POST that is let through also shows that the refused one below is refused for its Origin.
+      - name: "An offline Scan in the container, and no POST from another site"
+        shell: bash
+        run: |
+          post() { curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: $1" --data "cutoff=2025-07-01&wallets=200" http://127.0.0.1:8044/scans; }
+          status=$(post "http://evil.example")
+          [ "$status" = "403" ] || { echo "Expected 403 for a POST from another site, got $status."; cat server.log; exit 1; }
+          status=$(post "http://127.0.0.1:8044")
+          [ "$status" = "303" ] || { echo "Expected 303 when the Scans page starts a Scan, got $status."; cat server.log; exit 1; }
+          for _ in $(seq 1 150); do
+            curl -sf http://127.0.0.1:8044/scans > scans.html || { cat server.log; exit 1; }
+            grep -q "Finished" scans.html && break
+            sleep 2
+          done
+          grep -q "Finished" scans.html || { echo "The Scan did not finish within 5 minutes."; cat server.log; exit 1; }
+          for page in watchlist hold-up; do
+            curl -sf "http://127.0.0.1:8044/scans/1/$page" > "$page.html" || { echo "The Scan's $page page did not open."; cat server.log; exit 1; }
+          done
+          # A Scan also finishes on half a Sample Dataset, so its size is checked: the 1,000 coin-flippers and more.
+          wallets=$(grep -o "Scan of [0-9,]* Wallets" watchlist.html | head -1 | tr -dc "0-9")
+          [ "${wallets:-0}" -ge 1000 ] || { echo "Expected a Scan of more than 1,000 Wallets, but its Watchlist says '${wallets:-nothing}'."; cat server.log; exit 1; }
+          echo "The foreign POST got 403; the Scan of $wallets Wallets finished, and its Watchlist and Hold-up Test open."
+
+      - name: "README: a flag after run, and another port"
+        shell: bash
+        run: |
+          docker run -d --rm --name seed7 -p 127.0.0.1:9000:8080 liquidoracle run --offline --seed 7
+          for _ in $(seq 1 60); do
+            curl -sf http://127.0.0.1:9000/ > /dev/null && break
+            sleep 1
+          done
+          address=$(docker run --rm --entrypoint python liquidoracle -c "from liquidoracle.data.synthetic import address_of; print(address_of('sharp-trader'))")
+          curl -sf "http://127.0.0.1:9000/wallet/$address" > seed.html || { docker logs seed7; exit 1; }
+          grep -q "Seed 7" seed.html || { echo "Expected 'Seed 7' on a page of the app started with --seed 7 on port 9000."; docker logs seed7; exit 1; }
+          docker stop seed7 > /dev/null
+          echo "Started with --seed 7 on port 9000: the page says Seed 7."
+
+      - name: "docker stop ends the app at once"
+        shell: bash
+        run: |
+          container=$(docker ps -q --filter ancestor=liquidoracle)
+          [ -n "$container" ] || { echo "The container is not running."; cat server.log; exit 1; }
+          started=$(date +%s)
+          docker stop "$container" > /dev/null
+          seconds=$(( $(date +%s) - started ))
+          [ "$seconds" -lt 5 ] || { echo "Expected docker stop to take under 5 seconds, took $seconds."; cat server.log; exit 1; }
+          echo "Stopped in $seconds s."

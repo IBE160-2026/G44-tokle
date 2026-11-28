@@ -36,6 +36,7 @@ How the success metrics were checked: [`docs/stage-1-check.md`](docs/stage-1-che
   - Check it with `uv --version`. If it's older than 0.13, run `uv self update`.
 - **git**, to clone the repository.
 - **Google Chrome or Microsoft Edge**, only for the browser tests (see *Tests*). The app itself works in any modern browser.
+- **Docker**, only if you would rather not install uv: see *Or run it in Docker* below. Then you need neither uv nor Python.
 
 ## Install and run
 
@@ -68,6 +69,30 @@ The app starts in the dark theme. The round button at the top right switches to 
 - `tag-tip.js`: on a Watchlist, Esc hides the "Not fully read" tag's explanation while you point at or focus the tag. Without it, the explanation still shows on hover and focus, and a screen reader reads it with the tag.
 
 The app runs only on your own computer (it listens on 127.0.0.1, not on the network).
+
+### Or run it in Docker
+
+A second way to start the app, for a computer that has Docker and no uv (Story 9.1 in the plan). You need Docker (Docker Desktop on Windows and macOS, Docker Engine on Linux) and git. Clone the repository as above, then, from the repository folder:
+
+```sh
+docker build -t liquidoracle .
+docker run --rm -p 127.0.0.1:8044:8080 liquidoracle
+```
+
+1. `docker build -t liquidoracle .` makes an image with Python 3.14, the packages from `uv.lock` and the app, and loads the Sample Dataset into it. It needs the internet and took about 40 seconds on the author's PC; the image is about 750 MB.
+2. `docker run --rm -p 127.0.0.1:8044:8080 liquidoracle` starts the app in Offline Mode: sample data only.
+
+Then open **http://127.0.0.1:8044**, as above. Stop the app with `Ctrl+C`. If that does not stop it, run `docker ps` in another terminal to see the container's id, then `docker stop <id>`. Every start is the same: the Sample Dataset is already in the image, and `--rm` removes the container when it stops, together with any Scan you ran in it.
+
+- **Another port:** change the first number. `-p 127.0.0.1:9000:8080` serves the app on http://127.0.0.1:9000. The app's own start line in the terminal still says 8044, and its `--port` flag must not be used here. Keep the `127.0.0.1:` in front: with it, Docker opens the port on your own computer only; without it (`-p 8044:8080`), other computers on your network can open the app's pages, and a script on one of them could start a Scan.
+- **Keeping your Scans:** add `-v liquidoracle-data:/app/instance` before the last `liquidoracle`. The databases then live in a Docker volume named `liquidoracle-data` and are still there at the next start. The volume is filled from the image only the first time, so after you build a newer image it still holds the old Sample Dataset. If the app then says the Sample Dataset is not loaded, run `docker run --rm -v liquidoracle-data:/app/instance liquidoracle load-sample` (this is the container's form of the `uv run liquidoracle load-sample` the app's message names). `docker volume rm liquidoracle-data` deletes the volume.
+- **Live lookups:** `docker run --rm -p 127.0.0.1:8044:8080 liquidoracle run` starts the app without `--offline` (see *Live lookups* below). Add the volume line too, or what the app fetched is gone when the container stops.
+- **Clock:** in the container the pages show times in UTC. Add `-e TZ=Europe/Oslo` (or your own time zone) before the last `liquidoracle` to get local time. A Sample Wallet's "Data stored" line shows when the image was built.
+- **Settings:** the image holds no `.env`. The Seed and Offline Mode have flags, which go after `run`: `docker run --rm -p 127.0.0.1:8044:8080 liquidoracle run --offline --seed 7`. The other settings (see *Settings and keys*) have no flag; for those, give the container your own `.env` by adding `-v "$PWD/.env:/app/.env:ro"` before the last `liquidoracle` (in Windows cmd, write the folder's full path instead of `$PWD`). Leave `PORT` out of that file.
+
+How it works: the app listens on 127.0.0.1 only, inside the container too, where Docker's published port cannot reach it. So a small forwarder in the container (socat, on port 8080) passes each connection on to the app. That makes the `-p` part of the command the thing that decides who can reach the app: as written above, only programs on your own computer can, and also other containers on the same Docker network, if you run any. The image is built from a list of what may go in ([`.dockerignore`](.dockerignore)): only `src/`, `sample_data/` and four files from the top folder, so a `.env`, a database in `instance/` or the git history never ends up in it. The app runs as a user that is not root. Each line of the [`Dockerfile`](Dockerfile) says why it is there.
+
+What was tried, and what was not: the image was built with no cache, from a clean copy of the repository and from a Windows checkout, and started on Linux only: with Docker Engine 29.1 inside WSL on the author's PC (28 November 2026), where every line above was checked, and by a CI job on every push, on an x86 and on an ARM processor (see *Tests*). Docker Desktop on Windows and macOS was not tried. A newer Mac has an ARM processor: the image for it is built and started by the CI job on ARM Linux, not on a Mac. Stopping with `Ctrl+C` was checked by sending the same signal from a script, not by a key press. The tests run with uv, not in the container.
 
 ### Live lookups
 
@@ -208,7 +233,7 @@ uv run pytest tests/browser
 
 Checks marked `slow` repeat a whole test 100 times by default. `uv run pytest --repetitions 1000` runs them in full, as CI does on Linux with Python 3.14.
 
-GitHub Actions runs the tests on every push on Windows, macOS and Linux with Python 3.12 and 3.14 ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)). One more job runs the three commands above on a fresh checkout and checks that the sharp trader's page says *Skilled (high confidence)*. Which tests check the PRD's success metrics SM-1 and SM-2 is in [`docs/stage-1-check.md`](docs/stage-1-check.md).
+GitHub Actions runs the tests on every push on Windows, macOS and Linux with Python 3.12 and 3.14 ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)). One more job runs the three commands above on a fresh checkout and checks that the sharp trader's page says *Skilled (high confidence)*. A third job does the same with the two Docker commands, once on an x86 and once on an ARM runner: it builds the image, starts it and checks the same page, then checks that files planted in the folder (a `.env`, a database, private notes) and the test-only packages are not in the image, runs an offline Scan in the container, starts it once more with `--seed 7` on another port, and checks that `docker stop` ends it at once. Which tests check the PRD's success metrics SM-1 and SM-2 is in [`docs/stage-1-check.md`](docs/stage-1-check.md).
 
 ## Project layout
 
@@ -219,6 +244,7 @@ src/liquidoracle/   the app: __main__.py (commands), settings.py, records.py,
 tests/              automated tests; tests/browser/ drives Chrome or Edge, tests/online/ never runs in CI
 sample_data/        Sample Dataset: real/ (10 real Wallets), synthetic/, and the hand labels
 spike/              data spike and architecture probes (historical, not used by the app)
+Dockerfile          the container way to start the app, with .dockerignore (see "Or run it in Docker")
 _bmad-output/       the plan: brief, PRD, UX, architecture, epics, story specs
 docs/               the accessibility check, the stage 1 check, the real Wallets explained
 docs/ai-logs/       logs of the AI sessions
