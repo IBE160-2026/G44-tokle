@@ -25,9 +25,9 @@ Edvard ba om å lese handoff, sette Story 6.2 til `done` (PR #50 var merget), og
   - CI-jobben sjekker nå innholdet i bildet (med plantede filer), en offline Scan, et flagg og en annen port, og `docker stop`. AI-ens første utgave av Scan-sjekken slapp gjennom en plantet feil (coin-flipper-filene slettet); den krever nå en Scan på over 1 000 wallets.
 - **Edvards avgjørelser etter review («1 keep it, 2 yes, commit n push»):** videresenderen beholdes med grensen skrevet ut; CI-jobben kjører også på GitHubs ARM-runner (det en nyere Mac bygger for).
 - **Plan og dokumenter (a344242, eb58332, ef2308e):** PRD §8 og addendum, beslutningsloggen, AD-17 og AD-23, Stack-tabellen, `epics.md` (ny Epic 9 med Story 9.1, én linje i tidsreglene), to memlogger, sprint-status (6-2 `done`, 9-1 `review`). AI-logg `docs/ai-logs/2026-11-28-story-9-1.md` (273f07d).
+- **Første CI-kjøring etter push (f7069ed, kjøring 46151141577):** grønn på alle ni jobber på første forsøk. `docker`-jobben tok 107 sekunder på x86 og 109 sekunder på ARM. Punktet om første kjøring er lukket i `issues.md`.
 
 ### Åpne punkter
-- CI-jobben `docker` har aldri kjørt på GitHub, og ARM-runneren (`ubuntu-24.04-arm`) kunne ikke prøves lokalt: se på første kjøring. Feiler ARM-delen der, tas den ut, og setningene om ARM i README, AD-17 og `epics.md` rettes tilbake.
 - Docker Desktop på Windows og macOS er ikke prøvd (README sier det). Har noen en slik maskin før 15. desember, er de to kommandoene verdt å kjøre én gang.
 - Et volum som holder en database med eldre oppsett: kommandoen README gir for å laste Sample Dataset på nytt, er bare målt på et nytt volum.
 - Diagrammet under «Deployment» i arkitekturen viser fortsatt bare den første måten å starte på; containeren er beskrevet i et avsnitt under.
