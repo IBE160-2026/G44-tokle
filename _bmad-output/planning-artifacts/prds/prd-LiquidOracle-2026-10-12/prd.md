@@ -302,7 +302,7 @@ At the Main Copy Delay, the Passers' score is the average Follower Return of the
 Checks:
 - A planted Scan of 10 forecaster Passers and 100 coin-flipper Wallets (copy prices give the coin-flippers no edge) gets a Copy p-value < 0.01.
 - Across 1,000 planted Scans of 110 coin-flipper Wallets, each with 10 of them picked at random as the Passers, the Copy p-value is < 0.05 in at most 7%.
-- Shared-Markets gate: across 1,000 planted Scans in which 10 coin-flipper Passers hold the same side of the same 40 Markets, the Copy p-value is < 0.05 in at most 7%. If the gate fails, the Random Group Check must be changed to account for shared Markets before a Copy Verdict is shown; that is a plan change.
+- Shared-Markets gate: across 1,000 planted Scans in which 10 coin-flipper Passers hold the same side of the same 40 Markets, the Copy p-value is < 0.05 in at most 7%. If the gate fails, the Random Group Check must be changed to account for shared Markets before a Copy Verdict is shown; that is a plan change. Until it is made (Edvard, 2026-11-28): the check is still computed and stored, no Copy Verdict is shown, the README says why, and the gate's result is a test in the repository.
 - A Copy Pool of 6 Wallets with 3 Passers (20 possible groups) shows *Not enough data*.
 - The same data with the same Seed gives the identical Copy p-value.
 
