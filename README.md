@@ -208,7 +208,7 @@ The app reads `.env` from the folder you start it in, so run the commands from t
 | `SEED` | `44` | Random Seed for the Skill Test. The same Seed and data always give the same result. Flag: `--seed` |
 | `POLYMARKET_REQUESTS_PER_SECOND` | `5` | Most requests per second sent to Polymarket. Above 5 is refused. |
 | `OFFLINE` | `false` | Offline Mode: sample data only, no network. `true`/`false` (also `1`/`0`, `yes`/`no`, `on`/`off`). Flag: `--offline` |
-| `ANTHROPIC_API_KEY` | empty | Key for the language model (stage 3, optional). Without it, template text is used. |
+| `ANTHROPIC_API_KEY` | empty | Key for the language model of stage 3, which is parked and not built. Nothing uses this key today; leave it empty. |
 
 No key is needed to run the app or the tests. A bad value, such as a pace above 5, stops the start with a sentence that says what to fix.
 
