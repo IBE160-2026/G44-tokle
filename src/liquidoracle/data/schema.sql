@@ -101,7 +101,8 @@ CREATE INDEX job_by_scan ON job (scan_id, id);
 -- done (every phase finished). candidate_count counts the Wallets in the used Markets, set with the shortlist.
 -- data_rebuilt is 1 when a schema change could not keep its snapshots: it cannot resume (AD-6).
 -- copied_at is when its Copy Test results were stored (Story 6.2); NULL for a Scan with no Copy Test, which is
--- how a Scan finished before version 9 comes out of the schema change.
+-- how a Scan finished before version 9 comes out of the schema change, and one whose Copy Test had no Random
+-- Group Check yet (version 9; Story 6.3).
 CREATE TABLE scan (
     scan_id         INTEGER PRIMARY KEY AUTOINCREMENT,
     cutoff          INTEGER NOT NULL,
@@ -221,6 +222,31 @@ CREATE TABLE copy_result (
     own_pnl      REAL    NOT NULL,
     PRIMARY KEY (scan_id, wallet, delay),
     FOREIGN KEY (scan_id, wallet) REFERENCES copy_sample (scan_id, wallet) ON DELETE CASCADE
+);
+
+-- A Scan's Random Group Check at the Main Copy Delay (FR-18b, AD-22): one row per Scan that has a Copy Test,
+-- written in the transaction that writes its Copy rows (Story 6.3). pool is the size of the Copy Pool and
+-- passers the Before-Cut-off Passers in it; score is their average Follower Return, NULL when none is in it.
+-- drawn random groups were drawn and at_or_above of them scored at or above the Passers; p_value is the Copy
+-- p-value. For Not enough data nothing is drawn: drawn is 0 and the other two are NULL. The Copy Verdict is not
+-- stored: it follows from p_value by the one rule in core/copytest. shared_markets of the passer_markets
+-- Markets in the Passers' Copy Samples are held by two or more Passers; not_fully_read counts the Pool's
+-- Wallets not fully read (AD-9). A Scan whose Copy rows have no row here (copied by version 9 code) loses them
+-- at the schema change; a Copy Test job can then give it its Copy Test again, from the stored prices.
+CREATE TABLE copy_check (
+    scan_id        INTEGER PRIMARY KEY REFERENCES scan (scan_id) ON DELETE CASCADE,
+    cutoff         INTEGER NOT NULL,
+    seed           INTEGER NOT NULL,
+    pool           INTEGER NOT NULL CHECK (pool >= 0),
+    passers        INTEGER NOT NULL CHECK (passers BETWEEN 0 AND pool),
+    score          REAL,
+    drawn          INTEGER NOT NULL CHECK (drawn >= 0),
+    at_or_above    INTEGER CHECK (at_or_above BETWEEN 0 AND drawn),
+    p_value        REAL CHECK (p_value > 0 AND p_value <= 1),
+    shared_markets INTEGER NOT NULL CHECK (shared_markets BETWEEN 0 AND passer_markets),
+    passer_markets INTEGER NOT NULL,
+    not_fully_read INTEGER NOT NULL CHECK (not_fully_read BETWEEN 0 AND pool),
+    CHECK ((drawn = 0) = (p_value IS NULL) AND (p_value IS NULL) = (at_or_above IS NULL))
 );
 
 -- Price history for the Copy Test (FR-18c, AD-24): the one-minute price points of one outcome token, kept for

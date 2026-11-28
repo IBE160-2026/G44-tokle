@@ -46,6 +46,7 @@ from liquidoracle.data.errors import (
 from liquidoracle.data.store import (
     AFTER,
     BEFORE,
+    CopyTestRefused,
     SCAN_BEFORE,
     SCAN_WHOLE,
     ScanResult,
@@ -60,7 +61,7 @@ from liquidoracle.records import (
     PASSERS,
     ActivityRow,
     Candidate,
-    CopyResult,
+    CopyTest,
     FunnelMarket,
     GroupResult,
     ListedPosition,
@@ -278,8 +279,8 @@ def run_scan(
         progress(HOLDUP, 0, 1, HOLDUP_MESSAGE)
         groups = hold_up_scan(store, scan_id, between)
         progress(HOLDUP, 1, 1, HOLDUP_MESSAGE)
-        copies = _copy_or_none(client, store, scan_id, progress, between)  # its last progress write is before the finish
-        store.finish_scan(scan_id, groups, copies)  # nothing may fail after this
+        copy = _copy_or_none(client, store, scan_id, progress, between)  # its last progress write is before the finish
+        _finish(store, scan_id, groups, copy)  # nothing may fail after this
 
 
 def _read_markets(
@@ -410,7 +411,7 @@ def hold_up_members(
     return members
 
 
-# --- the Copy phase (FR-18a, AD-5; Story 6.2) -----------------------------------------------------
+# --- the Copy phase (FR-18, AD-5; Stories 6.2, 6.3) -----------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -424,6 +425,7 @@ class CopyWallet:
     fills: dict[tuple[str, str], tuple[ActivityRow, ...]]
     markets: dict[str, Market]
     not_fully_read: bool
+    passer: bool = False  # a Before-Cut-off Passer: the Random Group Check scores these (FR-18b)
 
 
 def copy_wallets(store: Store, scan_id: int, between: Callable[[], None] = lambda: None) -> list[CopyWallet]:
@@ -456,9 +458,10 @@ def copy_wallets(store: Store, scan_id: int, between: Callable[[], None] = lambd
             wallets.append(CopyWallet(
                 wallet, position_set.tested_count, sample, copytest.buy_fills(sample, part.activity),
                 {m.condition_id: m for m in part.markets if m.condition_id in in_sample}, wallet in flagged,
+                wallet in passers,
             ))
         elif wallet in passers:  # a Passer with no after part is still shown: "priced 0 of 0" (FR-18a)
-            wallets.append(CopyWallet(wallet, 0, (), {}, {}, wallet in flagged))
+            wallets.append(CopyWallet(wallet, 0, (), {}, {}, wallet in flagged, passer=True))
         between()
     return wallets
 
@@ -469,14 +472,16 @@ def copy_scan(
     scan_id: int,
     progress: Callable[..., None],
     between: Callable[[], None] = lambda: None,
-) -> tuple[CopyResult, ...]:
-    """The Scan's Copy phase (FR-18a, AD-5): each priced Wallet's result at every Copy Delay.
+) -> CopyTest:
+    """The Scan's Copy phase (FR-18, AD-5): each priced Wallet's result at every Copy Delay, and the Random
+    Group Check on them.
 
     Draws the Copy Samples, makes the price requests their buys still need (one request is one unit
     of work, `between()` after each), then computes from the stored prices. A window that is already
     stored is not asked for again (AD-4), so a resumed run goes on where it stopped and the result
     depends only on stored data and the Seed. `PolymarketUnavailable` goes up from a price request:
-    nothing is stored for it and the job stops with Resume.
+    nothing is stored for it and the job stops with Resume. The check runs here because the Copy
+    Samples are in memory here: it needs the Markets the Passers share (FR-18b), which no row keeps.
     """
     progress(COPY, 0, 0, COPY_MESSAGE)
     wallets = copy_wallets(store, scan_id, between)
@@ -501,17 +506,23 @@ def copy_scan(
             stored[token_id] = store.prices(token_id)
         return stored[token_id]
 
-    return tuple(
+    results = tuple(
         copytest.copy_result(
             w.wallet, w.after_positions, w.sample, w.fills, w.markets, points_of, not_fully_read=w.not_fully_read
         )
         for w in wallets
     )
+    shared, passer_markets = copytest.shared_markets(w.sample for w in wallets if w.passer)
+    check = copytest.random_group_check(
+        results, {w.wallet for w in wallets if w.passer}, seed=store.scan(scan_id).seed,
+        shared=shared, passer_markets=passer_markets,
+    )
+    return CopyTest(results, check)
 
 
 def _copy_or_none(
     client: PriceClient, store: Store, scan_id: int, progress: Callable[..., None], between: Callable[[], None]
-) -> tuple[CopyResult, ...] | None:
+) -> CopyTest | None:
     """A new Scan's Copy phase; None when it met an unexpected error (Edvard, 2026-11-28, after the review).
 
     The Copy phase is the Scan's last, and the one that reads data the app has seen least of. A bug in
@@ -526,6 +537,25 @@ def _copy_or_none(
     except Exception:
         log.exception("the Copy phase of Scan %d failed; the Scan is finished without a Copy Test", scan_id)
         return None
+
+
+def _finish(store: Store, scan_id: int, groups: Sequence[GroupResult], copy: CopyTest | None) -> None:
+    """Finish a new Scan with its Copy Test, or without one if the store will not take that Copy Test.
+
+    A Copy Test the store refuses (`CopyTestRefused`: a count that breaks one of its rules) is a bug in the Copy
+    phase like any other, found one step later: it is logged and the Scan finishes without a Copy Test, which a
+    Copy Test job can add later (Edvard, 2026-11-28; found by a planted bug in Story 6.3). The refused attempt
+    is rolled back whole, so the second one starts from the same state. Any other error goes up untouched and
+    fails the job as before: a locked or full database, or a refusal that is not about the Copy Test, must not
+    cost a Scan a Copy Test that was sound.
+    """
+    if copy is not None:
+        try:
+            store.finish_scan(scan_id, groups, copy)
+            return
+        except CopyTestRefused:
+            log.exception("the Copy Test of Scan %d was refused by the store; the Scan is finished without a Copy Test", scan_id)
+    store.finish_scan(scan_id, groups, None)
 
 
 def run_copy_test(

@@ -39,7 +39,9 @@ from liquidoracle.records import (
     PRICE_ROUTES,
     ActivityRow,
     Candidate,
+    CopyCheck,
     CopyResult,
+    CopyTest,
     FollowerResult,
     FunnelMarket,
     GroupResult,
@@ -54,8 +56,8 @@ log = logging.getLogger(__name__)
 
 # 2: the Wallet window (Story 2.2); 3: Market events (Story 2.4); 4: jobs (Story 2.5); 5: window_capped (Story 3.3);
 # 6: Scans and the snapshot key (Story 4.3); 7: Hold-up group results (Story 5.1); 8: price history (Story 6.1);
-# 9: Copy Test results (Story 6.2)
-SCHEMA_VERSION = 9
+# 9: Copy Test results (Story 6.2); 10: the Random Group Check (Story 6.3)
+SCHEMA_VERSION = 10
 FIRST_KEEPING_VERSION = 6  # AD-6: from this version on, a schema change keeps the Scans (Story 4.3)
 BUSY_TIMEOUT_SECONDS = 5.0  # [ASSUMPTION] AD-6: long enough for the worker's short writes
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
@@ -67,6 +69,12 @@ LIVE_DB = Path("instance") / "live.db"
 # The error a broken, locked or full database file raises, so callers can catch it without
 # importing sqlite3 themselves (only this module runs SQL, AD-6).
 StoreError = sqlite3.Error
+
+
+class CopyTestRefused(ValueError):
+    """The store will not take a Copy Test as it was handed in: a Wallet or a Copy Delay twice, a Copy Pool larger
+    than its Copy rows, or a row that breaks a rule of the Copy tables. Nothing of that Copy Test is stored. An
+    error that is not about the Copy Test's own rows (a locked or full database, another table) is never this."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,14 +149,17 @@ class WalletOutcome(StrEnum):
 # snapshot, row and market tables are dropped; every other table is rebuilt empty.
 _SCAN_TABLES = (
     "scan", "scan_market", "scan_candidate", "scan_wallet", "scan_result", "group_result", "copy_sample", "copy_result",
+    "copy_check",
 )
 _SNAPSHOT_TABLES = ("snapshot", "listed_position", "activity_row", "market")
 _PRICE_TABLES = ("price_window", "price_point")  # AD-24: stored prices never expire; copied whole
 KEPT_TABLES = (*_SCAN_TABLES, "job", *_SNAPSHOT_TABLES, *_PRICE_TABLES)
 # Kept tables an older file may lack: `group_result` came with version 7, so a version 6 file's Scans are
 # kept without Hold-up rows (Story 5.1); the price tables came with version 8 (Story 6.1) and the Copy Test
-# tables with version 9 (Story 6.2), so an older file's Scans are kept without a Copy Test.
-_COPY_TABLES = ("copy_sample", "copy_result")
+# tables with version 9 (Story 6.2), so an older file's Scans are kept without a Copy Test. The Random Group
+# Check's table came with version 10 (Story 6.3): a version 9 Scan's Copy rows have no check, see
+# `_drop_unchecked_copies`.
+_COPY_TABLES = ("copy_sample", "copy_result", "copy_check")
 _ADDED_LATER = frozenset({"group_result", *_PRICE_TABLES, *_COPY_TABLES})
 _FROZEN_IDS = (
     "SELECT before_fetch_id FROM scan_wallet WHERE before_fetch_id IS NOT NULL"
@@ -180,7 +191,8 @@ class Job:
 class Scan:
     """One Scan row (FR-16, AD-19). `cutoff` is 00:00 UTC epoch, `as_of` when it was created.
     `job` is its latest job (Resume or a Copy Test job adds one), whose status is the Scan's.
-    `copied_at` is when its Copy Test results were stored; None for a Scan that has no Copy Test (Story 6.2)."""
+    `copied_at` is when its Copy Test (the Copy rows and the Random Group Check) was stored; None for a Scan
+    that has no Copy Test (Stories 6.2, 6.3)."""
 
     scan_id: int
     cutoff: int
@@ -753,14 +765,13 @@ class Store:
             "SELECT DISTINCT wallet FROM scan_result WHERE scan_id = ?", (scan_id,)
         )}
 
-    def finish_scan(
-        self, scan_id: int, groups: Sequence[GroupResult], copies: Sequence[CopyResult] | None
-    ) -> None:
-        """Every phase is done: the Scan's two Hold-up group results and its Copy Test results are stored and it
-        moves to `done`, in one transaction (AD-5, AD-22, FR-17, FR-18a). `copies` None finishes it without a
+    def finish_scan(self, scan_id: int, groups: Sequence[GroupResult], copy: CopyTest | None) -> None:
+        """Every phase is done: the Scan's two Hold-up group results and its Copy Test are stored and it
+        moves to `done`, in one transaction (AD-5, AD-22, FR-17, FR-18). `copy` None finishes it without a
         Copy Test: its Copy phase met an unexpected error (Edvard, 2026-11-28), and it gets one later from
-        `save_copy_test`, like a Scan kept from a file older than version 9. An empty `copies` is a Copy Test
-        in which no Wallet was priced. A Scan kept from before version 7 is `done` without Hold-up rows."""
+        `save_copy_test`, like a Scan kept from a file older than version 10. A Copy Test with no results is
+        one in which no Wallet was priced. A Copy Test the store will not take raises `CopyTestRefused` and
+        nothing is stored. A Scan kept from before version 7 is `done` without Hold-up rows."""
         if sorted(g.group for g in groups) != sorted(HOLDUP_GROUPS):
             raise ValueError("a Scan finishes with the Passers' and the Comparison Group's results, once each")
         with self._write() as db:
@@ -768,8 +779,8 @@ class Store:
             if scan is None:
                 raise ValueError(f"no Scan {scan_id}")
             self._advance(db, scan_id, ScanStep.RANKED, ScanStep.DONE)  # first: a Scan at another step is refused
-            if copies is not None:
-                self._insert_copies(db, scan_id, scan[0], scan[1], copies)
+            if copy is not None:
+                self._insert_copy_test(db, scan_id, scan[0], scan[1], copy)
             db.executemany(
                 "INSERT INTO group_result (scan_id, scope, group_name, cutoff, seed, verdict, p_value, tested_count,"
                 " real_pnl, wallets, dropped, not_fully_read) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -793,7 +804,7 @@ class Store:
         }
         return tuple(stored[group] for group in HOLDUP_GROUPS if group in stored)
 
-    # --- Copy Test results (FR-18a, AD-5, AD-22; Story 6.2) ---------------------------------------
+    # --- Copy Test results (FR-18, AD-5, AD-22; Stories 6.2, 6.3) ---------------------------------
 
     def queue_copy_test(self, scan_id: int, *, phase: str, message: str) -> int | None:
         """A queued job of kind `copy` for a finished Scan that has no Copy Test (AD-5), or None when it may
@@ -809,10 +820,11 @@ class Store:
                 return None
             return self._insert_scan_job(db, scan_id, phase=phase, message=message, kind=COPY_TEST)
 
-    def save_copy_test(self, scan_id: int, copies: Sequence[CopyResult]) -> None:
-        """Store the Copy Test results of a Scan that was finished without them and mark it as having a Copy
-        Test, in one transaction. Nothing else about the Scan changes. Refused for a Scan that is not finished
-        (it gets them from `finish_scan`), was rebuilt, or already has a Copy Test."""
+    def save_copy_test(self, scan_id: int, copy: CopyTest) -> None:
+        """Store the Copy Test of a Scan that was finished without one and mark it as having a Copy Test, in
+        one transaction: the Copy rows and the Random Group Check together, or neither. Nothing else about the
+        Scan changes. Refused for a Scan that is not finished (it gets one from `finish_scan`), was rebuilt,
+        or already has a Copy Test."""
         with self._write() as db:
             scan = db.execute(
                 "SELECT cutoff, seed, step, data_rebuilt, copied_at FROM scan WHERE scan_id = ?", (scan_id,)
@@ -821,7 +833,16 @@ class Store:
                 raise ValueError(f"no Scan {scan_id}")
             if scan[2] != ScanStep.DONE.value or scan[3] or scan[4] is not None:
                 raise ValueError(f"Scan {scan_id} is not a finished Scan without a Copy Test")
-            self._insert_copies(db, scan_id, scan[0], scan[1], copies)
+            self._insert_copy_test(db, scan_id, scan[0], scan[1], copy)
+
+    def copy_check(self, scan_id: int) -> CopyCheck | None:
+        """The Scan's stored Random Group Check (FR-18b, AD-22); None for a Scan with no Copy Test."""
+        row = self._connection().execute(
+            "SELECT pool, passers, score, drawn, at_or_above, p_value, shared_markets, passer_markets, not_fully_read"
+            " FROM copy_check WHERE scan_id = ?",
+            (scan_id,),
+        ).fetchone()
+        return None if row is None else CopyCheck(*row)
 
     def copy_results(self, scan_id: int) -> tuple[CopyResult, ...]:
         """The Scan's stored Copy Test results, by Wallet, each with its Copy Delays shortest first (AD-22);
@@ -842,30 +863,42 @@ class Store:
             )
         )
 
-    def _insert_copies(
-        self, db: sqlite3.Connection, scan_id: int, cutoff: int, seed: int, copies: Sequence[CopyResult]
+    def _insert_copy_test(
+        self, db: sqlite3.Connection, scan_id: int, cutoff: int, seed: int, copy: CopyTest
     ) -> None:
-        """The Copy rows of one Scan and its `copied_at`, inside the caller's transaction."""
-        wallets = [copy.wallet for copy in copies]
+        """The Copy rows of one Scan, its Random Group Check and its `copied_at`, inside the caller's transaction."""
+        copies, check = copy.results, copy.check
+        wallets = [result.wallet for result in copies]
         if len(set(wallets)) != len(wallets):
-            raise ValueError("a Wallet is in the Copy Test results twice")
-        for copy in copies:
-            seconds = [result.delay for result in copy.delays]
+            raise CopyTestRefused("a Wallet is in the Copy Test results twice")
+        for result in copies:
+            seconds = [at.delay for at in result.delays]
             if len(set(seconds)) != len(seconds):
-                raise ValueError(f"{copy.wallet} has two results for one Copy Delay")
-        db.executemany(
-            "INSERT INTO copy_sample (scan_id, wallet, cutoff, seed, after_positions, sampled, not_fully_read)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            ((scan_id, c.wallet, cutoff, seed, c.after_positions, c.sampled, int(c.not_fully_read)) for c in copies),
-        )
-        db.executemany(
-            "INSERT INTO copy_result (scan_id, wallet, delay, priced, left_out, follower_pnl, spent, own_pnl)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                (scan_id, c.wallet, r.delay, r.priced, r.left_out, r.follower_pnl, r.spent, r.own_pnl)
-                for c in copies for r in c.delays
-            ),
-        )
+                raise CopyTestRefused(f"{result.wallet} has two results for one Copy Delay")
+        if check.pool > len(copies):
+            raise CopyTestRefused("the Random Group Check's Copy Pool is larger than the Copy Test it comes with")
+        try:
+            db.executemany(
+                "INSERT INTO copy_sample (scan_id, wallet, cutoff, seed, after_positions, sampled, not_fully_read)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                ((scan_id, c.wallet, cutoff, seed, c.after_positions, c.sampled, int(c.not_fully_read)) for c in copies),
+            )
+            db.executemany(
+                "INSERT INTO copy_result (scan_id, wallet, delay, priced, left_out, follower_pnl, spent, own_pnl)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    (scan_id, c.wallet, r.delay, r.priced, r.left_out, r.follower_pnl, r.spent, r.own_pnl)
+                    for c in copies for r in c.delays
+                ),
+            )
+            db.execute(
+                "INSERT INTO copy_check (scan_id, cutoff, seed, pool, passers, score, drawn, at_or_above, p_value,"
+                " shared_markets, passer_markets, not_fully_read) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (scan_id, cutoff, seed, check.pool, check.passers, check.score, check.drawn, check.at_or_above,
+                 check.p_value, check.shared_markets, check.passer_markets, check.not_fully_read),
+            )
+        except sqlite3.IntegrityError as error:  # a rule of the three Copy tables; the caller's transaction rolls back
+            raise CopyTestRefused(f"the Copy tables refuse the Copy Test of Scan {scan_id}: {error}") from error
         db.execute("UPDATE scan SET copied_at = ? WHERE scan_id = ?", (self._now(), scan_id))
 
     # --- price history (AD-24, Story 6.1) -------------------------------------------------------
@@ -1030,6 +1063,7 @@ class Store:
                 db.execute(statement)
             if keep:
                 _copy_scans(db)
+                _drop_unchecked_copies(db)
                 _carry_sequences(db)
                 for name in KEPT_TABLES:
                     db.execute(f'DROP TABLE IF EXISTS "old_{name}"')
@@ -1133,6 +1167,23 @@ def _copy_scans(db: sqlite3.Connection) -> None:
         db.execute("ROLLBACK TO snapshots")
         db.execute("UPDATE scan SET data_rebuilt = 1")
     db.execute("RELEASE snapshots")
+
+
+def _drop_unchecked_copies(db: sqlite3.Connection) -> None:
+    """A Scan has a Copy Test only with its Random Group Check (FR-18b, AD-22): Copy rows without one, written by
+    version 9 code, are dropped and the Scan is no longer marked as copied (Story 6.3). Nothing works them out
+    again by itself: a Copy Test job for that Scan does, and since the prices it fetched are kept, that job asks
+    for none of them again (AD-4). The change says how many Scans this was."""
+    unchecked = "scan_id NOT IN (SELECT scan_id FROM copy_check)"
+    cleared = db.execute(f"SELECT COUNT(*) FROM scan WHERE copied_at IS NOT NULL AND {unchecked}").fetchone()[0]
+    db.execute(f"DELETE FROM copy_result WHERE {unchecked}")
+    db.execute(f"DELETE FROM copy_sample WHERE {unchecked}")
+    db.execute(f"UPDATE scan SET copied_at = NULL WHERE {unchecked}")
+    if cleared:
+        log.warning(
+            "%d finished Scan(s) had a Copy Test without its Random Group Check: those Copy Tests were cleared."
+            " A Copy Test job can work them out again from the stored prices", cleared,
+        )
 
 
 def _carry_sequences(db: sqlite3.Connection) -> None:

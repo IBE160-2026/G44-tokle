@@ -2,7 +2,7 @@
 title: "PRD: LiquidOracle"
 status: final
 created: 2026-10-12
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # PRD: LiquidOracle
@@ -16,13 +16,18 @@ Three companion files hold what is not a requirement:
 - `addendum.md`: technology and Polymarket data-source details.
 - `.memlog.md`: the running audit trail of the BMAD workflow.
 
+**What is built and what is not** (status on 28 November 2026; the README holds the final status):
+- **Stage 1** (FR-1 to FR-14) is built.
+- **Stage 2**: the Scan and Watchlist (FR-16) and the Hold-up Test (FR-17) are built, and were also run on a live Scan of real Wallets. Of the Copy Test (FR-18), the follower's numbers (FR-18a) and the price history (FR-18c) are built; the Random Group Check (FR-18b) is built too, but its shared-Markets gate fails, so it gives no Copy Verdict (FR-18b; the README has the numbers); the Copy Test page and its "Run Copy Test" button are not built yet. That work is going on (Epic 6), and whatever of it is not reached by the code freeze on 1 December is stated in the README (§6.1).
+- **Stage 3 is parked and not built** (Edvard, 2026-11-20; §6.1): FR-15 and FR-19 to FR-24, UJ-5, SM-6 and SM-7. Everything this PRD says about Domains, Mock LLM Mode, the language model, Flags and Explanations belongs to that parked stage, wherever it stands, and is marked "stage 3, parked". The requirements are kept as written, for a later version. Two things of it exist: Edvard's Domain definitions with his 50 hand labels (FR-19; `sample_data/hand_labels/`), and the `ANTHROPIC_API_KEY` setting, which the app loads and nothing uses.
+
 ## 1. Vision
 
 LiquidOracle tells a Polymarket trader whether a wallet is actually good or just lucky. The user pastes a wallet address and gets a **Verdict** (*Skilled (high confidence)*, *Likely skilled*, *No evidence of skill* or *Not enough data*), the number of bets it rests on, and the odds in plain words: "a trader with no edge would do this well about 1 time in 300."
 
 Existing tools rank wallets by raw profit, which rewards one lucky bet as much as years of real edge. LiquidOracle instead asks whether the wallet beat the odds the market itself offered, more often than luck explains. It answers with a statistical test whose correctness is proven by automated tests against wallets with known answers.
 
-v1 is built in three stages, each a working app: (1) a verdict for the whole wallet; (2) whether skill is worth following: a scan of the top wallets into a private watchlist, a test of whether their skill lasts, and a paper test of what a follower arriving late would have made; (3) verdicts per market domain, bot and market-maker flags, and a plain-language explanation.
+v1 is built in three stages, each a working app: (1) a verdict for the whole wallet; (2) whether skill is worth following: a scan of the top wallets into a private watchlist, a test of whether their skill lasts, and a paper test of what a follower arriving late would have made; (3) verdicts per market domain, bot and market-maker flags, and a plain-language explanation. Stage 3 is parked and not built (§6.1).
 
 ## 2. Target User
 
@@ -30,7 +35,7 @@ v1 is built in three stages, each a working app: (1) a verdict for the whole wal
 
 - **Functional**: before copying a wallet's trades, find out whether its profit reflects skill or luck.
 - **Functional**: find out whether following skilled wallets would actually have paid, given that a follower always arrives late.
-- **Functional**: find out *where* a wallet's edge is (politics, sports, crypto, macro), not one blended number.
+- **Functional**: find out *where* a wallet's edge is (politics, sports, crypto, macro), not one blended number (stage 3, parked).
 - **Emotional**: trust the answer. That means seeing how many bets it rests on, how strong the evidence is, and what the test can't see.
 - **For the examiner** (the course's sensor): run the app from the README on their own machine and see that the method is tested and correct.
 
@@ -55,10 +60,10 @@ v1 is built in three stages, each a working app: (1) a verdict for the whole wal
   2. When it finishes, the Watchlist shows 7 Wallets rated *Skilled (high confidence)*, with the note "at least about 2 of the 200 Wallets with a Verdict would pass by luck alone, probably more, because these Wallets were picked for high profit".
   3. Re-rated on only the bets that resolved before June, all 7 still pass: they are the Before-Cut-off Passers. The other scanned Wallets, rated on the same bets, that did not pass form the Comparison Group.
   4. The Hold-up Test: on the bets opened after June, the Passers kept beating the odds (*Skilled (high confidence)* on 640 later bets); the Comparison Group did not.
-  5. The Copy Test: a follower copying the Passers 5 minutes late, after fees, would have earned an average return that only 0.4% of 10,000 random groups of 7 Wallets from the same Scan matched (*Beat random picks*).
+  5. The Copy Test: a follower copying the Passers 5 minutes late, after fees, would have earned an average return that only 0.4% of 10,000 random groups of 7 Wallets from the same Scan matched (*Beat random picks*). (Since 2026-11-28: no Copy Verdict but *Not enough data* is shown while the shared-Markets gate fails, FR-18b.)
   6. Per Wallet, 5 of the 7 still make money at 5 minutes; on the other 2 the profit vanishes already at a 1-minute delay: speed traders. The page notes that these single-Wallet numbers are not luck-checked. He keeps the 5 forecasters on his list.
 
-- **UJ-5. Jonas sees where the edge is** (stage 3).
+- **UJ-5. Jonas sees where the edge is** (stage 3, parked: not built).
   For a wallet with 352 resolved bets, the page adds a domain table: crypto *Skilled (high confidence)* on 180 bets, sports *No evidence of skill* on 150, politics *Not enough data* on 22. Under the Verdict card sits a 45-word Explanation. Another wallet shows "Likely market maker (heuristic, may be wrong)" beside its Verdict, which stays unchanged.
 
 ## 3. Glossary
@@ -97,17 +102,17 @@ Definitions only. The rules that use a term are in the FR named after it.
 - **Follower PnL**: Σ (*s* · (*o* − *p*<sub>delay</sub>) − Follower Fee), summed over each buy fill of the Position, where *s* is that fill's share of the shares held at resolution (the held shares are split over the buy fills in proportion to their size: a Position of 300 and 100 shares bought, with 100 sold, is copied as 225 and 75) and *p*<sub>delay</sub> is the market price of the same outcome one Copy Delay after that fill, plus the Spread Allowance (capped at 1). A Position bought in 12 fills is copied 12 times, each at its own time.
 - **Follower Return**: a Wallet's Follower PnL at one Copy Delay ÷ the money the follower spent on the same Positions, Σ (*s* · *p*<sub>delay</sub> + Follower Fee). Profit per dollar, so Wallets of very different sizes can be compared.
 - **Copy Sample**: for each Wallet, the Resolved Positions in its after part that the Copy Test prices: all of them if there are at most 100, otherwise 100 drawn at random with the Seed, by the same rule for every Wallet. `[ASSUMPTION: 100 Positions per Wallet]`
-- **Copy Pool**: every Wallet from the Scan with at least the Minimum After-bets Resolved Positions in its Copy Sample that have a recorded price at the Main Copy Delay. The Before-Cut-off Passers who meet this rule are in it too.
+- **Copy Pool**: every Wallet from the Scan with at least the Minimum After-bets Resolved Positions in its Copy Sample that have a recorded price at the Main Copy Delay. The Before-Cut-off Passers who meet this rule are in it too. A Wallet with nothing spent on those Positions has no Follower Return to average and is not in it (2026-11-28; the follower's price is never below half a cent, so no Wallet is expected to be left out by this).
 - **Random Group Check**: the luck check on the Copy Test: the Passers' average Follower Return compared with that of 10,000 random groups of the same size from the Copy Pool (FR-18b).
 - **Copy Test**: Follower PnL and Follower Return at each Copy Delay over the Copy Sample of each Before-Cut-off Passer, plus the Random Group Check. Paper only.
-- **Domain**: the category of a Market: politics, sports, crypto, macro or other.
-- **Domain Verdict**: a Verdict from the Skill Test on only one Domain's Resolved Positions, with the Bonferroni correction (FR-20).
+- **Domain** (stage 3, parked): the category of a Market: politics, sports, crypto, macro or other.
+- **Domain Verdict** (stage 3, parked): a Verdict from the Skill Test on only one Domain's Resolved Positions, with the Bonferroni correction (FR-20).
 - **Sample Dataset**: Wallet histories on both sides of a default Cut-off Date, Market data, and the recorded prices around each buy fill, saved in the repository so the app can run without the network (FR-12).
 - **Synthetic Wallet**: a made-up Wallet with a known correct Verdict, generated by script with a fixed Seed. Types: see the table under FR-13.
 - **Offline Mode**: the app reads only the Sample Dataset and makes no network calls.
-- **Mock LLM Mode** (stage 3): the language model is replaced by tag rules (a fixed map from Polymarket's event tags to Domains) and text templates, so no key is needed.
-- **Flag**: a label marking a Wallet as a likely bot or market maker (stage 3).
-- **Explanation**: a short plain-language text describing a Wallet's Verdict (stage 3).
+- **Mock LLM Mode** (stage 3, parked): the language model is replaced by tag rules (a fixed map from Polymarket's event tags to Domains) and text templates, so no key is needed.
+- **Flag**: a label marking a Wallet as a likely bot or market maker (stage 3, parked).
+- **Explanation**: a short plain-language text describing a Wallet's Verdict (stage 3, parked).
 
 ## 4. Features
 
@@ -228,14 +233,14 @@ A script generates the Synthetic Wallets in the table below from a fixed Seed. I
 | Forecaster (stage 2) | Buys at 50¢, wins 70%; the price drifts slowly towards the outcome over hours | Copy-test profit stays positive at a 30-minute delay | FR-16, FR-18a, FR-18b |
 | Speed trader (stage 2) | Buys at 50¢ seconds before the price jumps to the outcome | Copy-test profit is zero or negative at a 5-minute delay | FR-16, FR-18a |
 | Stop-loss trader (stage 1) | 100 bets at 50¢ with no edge; bets whose price has fallen are sold before resolution, the rest are held to resolution. The price moves fairly and the stop is 25¢: 67 bets fall to 25¢ and are sold there (17 of them in Markets their side later won), 33 are held and all win, so the total is about zero (−$25) | The card shows how many bets were held, the negative realised PnL of the sold ones, and a visible warning next to the verdict. The verdict itself may read skilled: that is the known limit | FR-11 |
-| Market maker (stage 3) | Many small buys and sells on both sides of the same markets, flat inventory | Flagged as likely market maker | FR-22 |
-| Split-domain trader (stage 3) | 60 bets at 50¢ in crypto, exactly 42 won; 60 bets at 50¢ in sports, exactly 30 won | Crypto *Skilled (high confidence)*, sports *No evidence of skill* | FR-20 |
+| Market maker (stage 3, parked: not generated) | Many small buys and sells on both sides of the same markets, flat inventory | Flagged as likely market maker | FR-22 |
+| Split-domain trader (stage 3, parked: not generated) | 60 bets at 50¢ in crypto, exactly 42 won; 60 bets at 50¢ in sports, exactly 30 won | Crypto *Skilled (high confidence)*, sports *No evidence of skill* | FR-20 |
 
 #### FR-14: Offline Mode
 One setting makes the app use only the Sample Dataset.
 - In Offline Mode, every Wallet in the Sample Dataset can be looked up with the network disconnected.
 - Looking up a Wallet outside the Sample Dataset in Offline Mode shows "Not available offline".
-- Offline Mode never calls the language model, even when a key is set: it uses the stored Domain labels and the templates. It keeps its data apart from the data of online runs, so an online lookup never appears offline and sample data never appears online.
+- Offline Mode never calls the language model, even when a key is set: it uses the stored Domain labels and the templates. (Stage 3, parked: the app has no language model, Domain labels or templates today, so there is nothing to call.) It keeps its data apart from the data of online runs, so an online lookup never appears offline and sample data never appears online.
 
 ### 4.5 Is Skill Worth Following? (stage 2)
 
@@ -297,7 +302,7 @@ At the Main Copy Delay, the Passers' score is the average Follower Return of the
 Checks:
 - A planted Scan of 10 forecaster Passers and 100 coin-flipper Wallets (copy prices give the coin-flippers no edge) gets a Copy p-value < 0.01.
 - Across 1,000 planted Scans of 110 coin-flipper Wallets, each with 10 of them picked at random as the Passers, the Copy p-value is < 0.05 in at most 7%.
-- Shared-Markets gate: across 1,000 planted Scans in which 10 coin-flipper Passers hold the same side of the same 40 Markets, the Copy p-value is < 0.05 in at most 7%. If the gate fails, the Random Group Check must be changed to account for shared Markets before a Copy Verdict is shown; that is a plan change.
+- Shared-Markets gate: across 1,000 planted Scans in which 10 coin-flipper Passers hold the same side of the same 40 Markets, the Copy p-value is < 0.05 in at most 7%. If the gate fails, the Random Group Check must be changed to account for shared Markets before a Copy Verdict is shown; that is a plan change. Until it is made (Edvard, 2026-11-28): the check is still computed and stored, no Copy Verdict is shown, the README says why, and the gate's result is a test in the repository. **Measured 2026-11-28: the gate fails**, 301 of 1,000 planted Scans (30.1%), so no Copy Verdict is shown. *Not enough data* is still said: it claims nothing about the Passers.
 - A Copy Pool of 6 Wallets with 3 Passers (20 possible groups) shows *Not enough data*.
 - The same data with the same Seed gives the identical Copy p-value.
 
@@ -305,9 +310,11 @@ Checks:
 The Copy Test prices come from Polymarket's recorded price history at one-minute grain.
 - The app never silently uses coarser prices: a buy with no one-minute price has no price at that delay, so its Position is left out of that delay and counted (FR-18a). Fetched price history is kept for good.
 - One-minute prices for past dates may stop being available (addendum), so the source is checked daily.
-- **Fallback:** if one-minute prices for the default Cut-off Date can no longer be fetched when the real-data run is made (SM-5), the Copy Test runs on a frozen insurance pool of 50 Wallets for that date, picked by a rule written down and committed before the capture (`spike/INSURANCE-RULE.md`) and captured with every after-part buy fill's price window. Passers, Copy Samples and the Random Group Check are computed by the app as usual, and the page and the README state the limits: a pool of 50 fixed in advance, not the app's Scan; the pool was ranked by the spike's estimate, not the app's final Real PnL; and with fewer than 2 Passers the Copy Verdict is *Not enough data*, reported as it comes out.
+- **Fallback:** if one-minute prices for the default Cut-off Date can no longer be fetched when the real-data run is made (SM-5), the Copy Test runs on a frozen insurance pool of 50 Wallets for that date, picked by a rule written down and committed before the capture (`spike/INSURANCE-RULE.md`) and captured with every after-part buy fill's price window. Passers, Copy Samples and the Random Group Check are computed by the app as usual, and the page and the README state the limits: a pool of 50 fixed in advance, not the app's Scan; the pool was ranked by the spike's estimate, not the app's final Real PnL; and with fewer than 2 Passers the Copy Verdict is *Not enough data*, reported as it comes out. (Since 2026-11-28: no Copy Verdict but *Not enough data* is shown while the shared-Markets gate fails, FR-18b.)
 
-### 4.6 Language Model and Domains (stage 3)
+### 4.6 Language Model and Domains (stage 3, parked: not built)
+
+**Parked, not built** (Edvard, 2026-11-20; §6.1). FR-15 and FR-19 to FR-21 are kept as written, for a later version. Only the Domain definitions and the 50 hand labels of FR-19 exist.
 
 **Description:** Splits the Skill Test by Domain so the user sees where the edge is. The language model behind it can be replaced by Mock LLM Mode, so stage 3 also runs with no key. Realizes UJ-5.
 
@@ -335,7 +342,9 @@ The system runs the Skill Test per Domain with at least 30 Resolved Positions, m
 #### FR-21: Domain table
 The Verdict page shows one row per Domain: Domain, Resolved Positions, Domain Verdict.
 
-### 4.7 Flags and Explanations (stage 3)
+### 4.7 Flags and Explanations (stage 3, parked: not built)
+
+**Parked, not built** (Edvard, 2026-11-20; §6.1). FR-22 to FR-24 are kept as written, for a later version. One part of FR-24 is built, because §8 *Wording* needs it in every stage: the list of banned and avoided words, and the test that checks every template and fixed text against it (`tests/test_wording.py`).
 
 **Description:** Marks wallets whose profit comes from bots or market making rather than opinions, and explains the Verdict in plain language.
 
@@ -380,7 +389,7 @@ Checks:
   - **2b Hold-up Test** (FR-17): FR-17's checks pass, and the README reports the offline Hold-up result for the 8 real Sample Wallets in the offline Scan whichever way it comes out, with its limits (only 8 Wallets, picked for the Sample Dataset, not a full Scan; 0xd218e4 and 0x63d43b stay outside it because their capture holds activity only from May 2025, decision log 2026-11-27).
   - **2c Copy Test** (FR-18a to FR-18c): their checks pass.
   - **Minimum (good enough): 2a + 2b, offline.** Everything they need runs on the Sample Dataset. The Copy Test (2c) and a live real-data Scan (SM-5) come on top if time allows; whatever is not reached is stated in the README with the reason.
-- **Stage 3:** FR-15 and FR-19 to FR-24 (Mock LLM Mode, Domains, Flags, Explanations). Trimmed first if time runs short. **Parked, not deleted** (Edvard, 2026-11-20): stage 1 was not done by the 20 November checkpoint, so stage 3 is not started now; it is picked back up if all of stage 2, the Copy Test (2c) included, is done before the code freeze on 1 December.
+- **Stage 3:** FR-15 and FR-19 to FR-24 (Mock LLM Mode, Domains, Flags, Explanations). Trimmed first if time runs short. **Parked, not deleted** (Edvard, 2026-11-20): stage 1 was not done by the 20 November checkpoint, so stage 3 is not started now; it is picked back up if all of stage 2, the Copy Test (2c) included, is done before the code freeze on 1 December. On 28 November stage 2 was not finished (the Copy Test was being built), so stage 3 stays parked.
 
 Each stage ends with all its tests passing and the README updated, so the project is deliverable after any stage, or after the stage 2 minimum.
 
@@ -399,23 +408,23 @@ Each stage ends with all its tests passing and the README updated, so the projec
 
 **Secondary**
 - **SM-3**: A lookup of a Wallet with up to 1,000 Resolved Positions returns a Verdict within 10 seconds on an ordinary laptop (stored data). Validates FR-5.
-- **SM-4**: The Hold-up Test and Copy Test synthetic checks pass (steady sharp vs lucky streak; forecaster vs speed trader; Random Group Check on planted Scans). Validates FR-17, FR-18.
-- **SM-5**: A Hold-up Test and a Copy Test have been run on a live real-data Scan, and the result is reported in the README and the reflection report, whichever way it comes out. Validates FR-16 to FR-18. Beyond the stage 2 minimum (§6.1): if it is not reached, the README says so, and the minimum's 10-Wallet Hold-up result is the only real-data result.
-- **SM-6**: Stage 3 Domain labels agree with hand labels on at least 80% of 50 Markets. Validates FR-19.
-- **SM-7**: The replacement rate: the share of Explanations that fail the Explanation check and are replaced by the template, counted over the Sample Dataset's Wallets and Domain Verdicts and reported in the README. In Mock LLM Mode it should be 0 (a template that fails the check is a bug). With a real model it is expected to be above 0, and the number is reported whichever way it comes out. No target. Validates FR-24.
+- **SM-4**: The Hold-up Test and Copy Test synthetic checks pass (steady sharp vs lucky streak; forecaster vs speed trader; Random Group Check on planted Scans). Validates FR-17, FR-18. Status 2026-11-28: all pass but one. Of the Random Group Check's three planted checks the shared-Markets gate fails (FR-18b), which is why no Copy Verdict is shown.
+- **SM-5**: A Hold-up Test and a Copy Test have been run on a live real-data Scan, and the result is reported in the README and the reflection report, whichever way it comes out. Validates FR-16 to FR-18. The Hold-up half was reached on 27 November 2026 (a live Scan of 200 Wallets, in the README); the Copy Test half is not reached yet. Beyond the stage 2 minimum (§6.1): if it is not reached, the README says so, and the minimum's 8-Wallet Hold-up result is the only real-data result.
+- **SM-6** (stage 3, parked): Stage 3 Domain labels agree with hand labels on at least 80% of 50 Markets. Validates FR-19.
+- **SM-7** (stage 3, parked): The replacement rate: the share of Explanations that fail the Explanation check and are replaced by the template, counted over the Sample Dataset's Wallets and Domain Verdicts and reported in the README. In Mock LLM Mode it should be 0 (a template that fails the check is a bug). With a real model it is expected to be above 0, and the number is reported whichever way it comes out. No target. Validates FR-24.
 
 **Counter-metrics (do not optimise)**
 - **SM-C1**: The share of real Wallets rated *Skilled (high confidence)*. A test that calls more wallets skilled is not better; the Yale SOM study found only ~3% of accounts show skill (source: `addendum.md`). Counterbalances SM-1.
 - **SM-C2**: The size of the Watchlist and how good the Hold-up and Copy results look. A real result showing that skill does not last, or cannot be copied, is a valid outcome, not a failure. Counterbalances SM-5.
-- **SM-C3**: How confident or persuasive Explanations sound. They must never claim more than the test shows. Counterbalances SM-7.
+- **SM-C3** (stage 3, parked): How confident or persuasive Explanations sound. They must never claim more than the test shows. Counterbalances SM-7.
 
 ## 8. Cross-Cutting Requirements
 
 - **Runnable from the README**: from a fresh clone, with one documented install tool (addendum), the app starts in at most 3 documented commands (install dependencies, load the Sample Dataset, start the app) on Windows, macOS and Linux. The README lists the prerequisites, the exact commands, the address to open, how keys are set in `.env`, and where each JavaScript file is and what it does. A CI job runs these exact commands on a fresh checkout and checks a Sample Wallet's Verdict. A second, optional way to start it is a container (Story 9.1, 2026-11-28), for a reader who has Docker instead of uv: one build command and one run command start the app in Offline Mode with the Sample Dataset already loaded, and a CI job runs those two commands on a fresh checkout and checks the same Verdict. The container is built and started on Linux only; the three commands stay the way that is checked on all three systems.
 - **Runs on Windows, macOS and Linux**: on every push, CI installs the dependencies and runs the test suite on all three systems, with the oldest and newest supported Python versions (addendum). The whole test suite runs with network access blocked, which also proves Offline Mode on every push. A failing run on any of them counts as a failing build.
 - **Runs locally**: the app runs on the user's or examiner's laptop as a web page opened in a browser; it is not hosted publicly. `[ASSUMPTION: local only is enough; the course does not require hosting]`
-- **Database**: cached Polymarket data, Domain labels, Scans and Watchlists are kept in a database (a local SQLite file is enough, nothing to install or host). Reason: course requirement.
-- **Secrets**: the language-model key is read from `.env`, which is never committed; the repository contains `.env.example`.
+- **Database**: cached Polymarket data, Domain labels (stage 3, parked), Scans and Watchlists are kept in a database (a local SQLite file is enough, nothing to install or host). Reason: course requirement.
+- **Secrets**: the language-model key is read from `.env`, which is never committed; the repository contains `.env.example`. The key belongs to stage 3 (parked): the setting exists and nothing uses it, so the app needs no key at all today.
 - **Polite to Polymarket**: a lookup of a Wallet already stored makes 0 network calls (FR-2). Requests are paced at no more than 5 per second, well under Polymarket's published rate limits (addendum). `[ASSUMPTION: 5 requests per second]` The pace is one setting that can be turned down, and values above 5 per second are refused.
 - **Testable core**: the Skill Test module has no network, web or language-model code, and every FR with consequences has at least one automated test.
 - **Wording**: the app never uses the banned or avoided words of the UX specification (`EXPERIENCE.md`, *Voice and Tone*; for example "guaranteed", "insider", "will win") about a Wallet. The code keeps them as one list, checked by a test over every template and fixed text (FR-24).
@@ -428,7 +437,7 @@ Each stage ends with all its tests passing and the README updated, so the projec
 1. ~~Which Polymarket data sources give a Wallet's positions, fees, splits, merges and sells, and which address do they use?~~ **Closed (data spike and architecture, 2026-10-21).** Answers in FR-1, FR-3 and the addendum.
 2. ~~Which public source lists the top Wallets by profit for a Scan?~~ **Closed (2026-10-16 to 2026-10-23).** None that fits: a Scan ranks only on profit from Positions resolved before the Cut-off Date, from the app's own candidate list (FR-16). Polymarket's leaderboard is used neither for Scans nor to pick the Sample Dataset.
 3. ~~Does Polymarket have minute-level price history for resolved Markets, far enough back for the Copy Test?~~ **Closed (2026-10-21).** Yes, from mid-2023. The Copy Delays stay as they are; the request cost is handled by the Copy Sample and the 2,000-Position cap (FR-16, FR-18).
-4. ~~Is the app acceptable to examine in Mock LLM Mode?~~ **Closed (Edvard, 2026-10-16): yes**, as long as the README says exactly how to set a key.
+4. ~~Is the app acceptable to examine in Mock LLM Mode?~~ **Closed (Edvard, 2026-10-16): yes**, as long as the README says exactly how to set a key. Stage 3, parked: there is no Mock LLM Mode to examine.
 5. ~~Which 10 real Wallets go into the Sample Dataset?~~ **Closed (Edvard, 2026-10-23):** 10 Wallets from the Scan funnel for the default Cut-off Date, picked on the before part only. Method and list: `spike/FINDINGS.md`, *Sample Dataset pick*.
 6. ~~Which Cut-off Date for the real-data Hold-up Test?~~ **Closed (Edvard, 2026-10-23): 1 July 2025**, the Sample Dataset's one default Cut-off Date. Online, any date can be chosen.
 7. ~~A measured luck-pass rate for top-by-profit picks~~ was a "maybe later" idea, not a question. **Moved to §6.2** (2026-11-18).
@@ -452,9 +461,9 @@ Each is a starting value, not measured. Edvard confirms or changes it with real 
 - §3, §4.5 FR-18: the Copy Sample is at most 100 after Positions per Wallet.
 - §3, §4.5 FR-18a: the Spread Allowance is half a cent (0.005) per share; measured in large liquid Markets only.
 - §4.5 FR-18b: the Random Group Check needs at least 1,000 different possible groups to give a Copy Verdict.
-- §4.6 FR-19: 80% agreement with hand labels is a sensible bar for Domain classification.
-- §4.7 FR-22: Flag rules (at least 2 of 3: both outcomes in at least 30% of Markets; sold at least 80% of shares bought; median buy-to-sell time under 1 hour) are starting values, to tune on the synthetic market maker.
-- §4.7 FR-23: an Explanation of at most 60 words is enough.
+- §4.6 FR-19 (stage 3, parked): 80% agreement with hand labels is a sensible bar for Domain classification.
+- §4.7 FR-22 (stage 3, parked): Flag rules (at least 2 of 3: both outcomes in at least 30% of Markets; sold at least 80% of shares bought; median buy-to-sell time under 1 hour) are starting values, to tune on the synthetic market maker.
+- §4.7 FR-23 (stage 3, parked): an Explanation of at most 60 words is enough.
 - §8: requests are paced at no more than 5 per second.
 - §8: the app runs locally on the user's or examiner's laptop as a web page; it is not hosted publicly.
 

@@ -407,7 +407,7 @@ Stage marks: **S1**, **S2**, **S3** = stage 1, 2, 3 (PRD §6.1). Each component 
   - *Not enough data*: no dots, the text in muted ink, inside a dashed `border-strong` outline
 - **Odds phrase (S1).** Under the hero in `lede`, ink muted.
 - **Verdict pill (S2, S3).** The small version for tables (Watchlist, Hold-up group cards, Domain table): a tinted box with 12 px dots and the Verdict in `small` semibold. *No evidence of skill* uses `neutral-tint`; *Not enough data* uses a dashed outline and no fill.
-- **Copy Verdict pill (S2).** Same shape, text only: *Beat random picks* (accent tint), *No better than random picks* (neutral tint), *Not enough data* (dashed). No dots, because the dots belong to the skill Verdict.
+- **Copy Verdict pill (S2).** Same shape, text only: *Beat random picks* (accent tint), *No better than random picks* (neutral tint), *Not enough data* (dashed). No dots, because the dots belong to the skill Verdict. Since 2026-11-28 only *Not enough data* is shown: the Random Group Check failed its shared-Markets gate (PRD FR-18b).
 - **Address card (S1).** Label "Wallet address" (small, muted), the full address in monospace, and the copy button: a 36 px icon button. In the copied state it shows "Copied" beside the icon on `accent-tint`; when copying fails, an error message appears under the card and the address text is selected.
 - **Stats line (S1).** Label "Stats" (muted), then "**212** resolved bets · Real PnL **$40,180**" in `body-strong`, then "Data stored 15 Oct 2026, 14:02" in `small` muted.
 - **Warning box (S1).** `warning-box` tokens: ⚠ icon, a bold first sentence, a normal second sentence. Screen readers hear a hidden "Warning:" first.
