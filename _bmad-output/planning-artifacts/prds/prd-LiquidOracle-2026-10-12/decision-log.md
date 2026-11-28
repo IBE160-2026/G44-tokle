@@ -8,6 +8,8 @@ FR-18b has a gate: across 1,000 planted Scans in which 10 coin-flipper Passers h
 
 **Decision (Edvard, 2026-11-28, the AI's recommendation, "1a"):** if the gate fails, the check is still built and stored, no Copy Verdict is shown, and the README says why. Rejected: redesigning the check to account for shared Markets now, a plan change that does not fit before the code freeze of 1 December. **His own requirement, the same day:** the failure must show up in a real test in the repository, "not only in ur throwaway sim", and that test must make sense on the short run of 100 planted Scans too, not only on the full 1,000. The measured result is written into FR-18b, Story 6.3 and the README when the story is built.
 
+**Measured the same day, with the app's own code:** the gate fails. With the 10 Passers sharing their 40 Markets the check passed in 301 of 1,000 planted Scans (30.1%; 25 of the first 100), against 53 of 1,000 (5.3%) when the Passers were picked at random. So no Copy Verdict is shown; the check's numbers and the count of shared Markets are stored. *Not enough data* is still said, since it claims nothing about the Passers (the AI's choice). FR-18b, SM-4 and the status list in §0 now say so.
+
 **Also decided (Edvard, 2026-11-28, the AI's recommendation, "2 yes"):** offline, the Copy Pool is too small for the check (only the forecaster and the speed trader have prices), so it says *Not enough data* there; whether the offline coin-flippers get bets after the Cut-off Date is left to Story 6.5.
 
 ## 2026-11-28: a container as a second way to start the app, settled in Story 9.1
