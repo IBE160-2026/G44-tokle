@@ -484,6 +484,7 @@ def finished_scan_file(tmp_path: Path) -> tuple[Path, int, list[tuple[Any, ...]]
 
 def without_copy_test(old: sqlite3.Connection) -> None:
     """Turn a file's schema back to before Story 6.2: no Copy Test tables and no `scan.copied_at`."""
+    old.execute("DROP TABLE copy_check")
     old.execute("DROP TABLE copy_result")
     old.execute("DROP TABLE copy_sample")
     old.execute("ALTER TABLE scan DROP COLUMN copied_at")
@@ -580,19 +581,19 @@ def test_ad6_a_scan_finished_before_price_history_is_kept_whole(
         without_copy_test(old)
         old.execute("PRAGMA user_version = 7")
     old.close()
-    assert len(groups) == 2 and store_module.SCHEMA_VERSION == 9
+    assert len(groups) == 2 and store_module.SCHEMA_VERSION == 10
     with caplog.at_level(logging.WARNING, logger="liquidoracle.data.store"):
         db = Store(path)
     try:
         # The change is announced, since it takes about a minute on a large file; a new file says nothing.
-        assert "from database version 7 to 9 and keeping its Scans" in caplog.text
+        assert "from database version 7 to 10 and keeping its Scans" in caplog.text
         caplog.clear()
         Store(tmp_path / "fresh.db").close()
-        assert "keeping its Scans" not in caplog.text
-        assert db._connection().execute("PRAGMA user_version").fetchone() == (9,)
+        assert "keeping its Scans" not in caplog.text and "without its Random Group Check" not in caplog.text
+        assert db._connection().execute("PRAGMA user_version").fetchone() == (10,)
         scan = db.scan(scan_id)
         assert scan is not None and scan.step is ScanStep.DONE and not scan.data_rebuilt
-        assert not scan.copied and db.copy_results(scan_id) == ()
+        assert not scan.copied and db.copy_results(scan_id) == () and db.copy_check(scan_id) is None
         assert scan.job is not None and scan.job.status is JobStatus.DONE
         assert results_without_ids(db, scan_id) == results
         assert {w.wallet: (w.before_fetch_id, w.after_fetch_id) for w in db.scan_wallets(scan_id)} == frozen
@@ -624,15 +625,15 @@ def test_ad6_a_scan_finished_before_the_copy_test_is_kept_and_can_get_one(tmp_pa
         without_copy_test(old)
         old.execute("PRAGMA user_version = 8")
     old.close()
-    assert windows and store_module.SCHEMA_VERSION == 9
+    assert windows and store_module.SCHEMA_VERSION == 10
     rig = rig_for(path)
     try:
         db = rig.store
         connection = db._connection()
-        assert connection.execute("PRAGMA user_version").fetchone() == (9,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (10,)
         scan = db.scan(scan_id)
         assert scan is not None and scan.step is ScanStep.DONE and not scan.data_rebuilt
-        assert not scan.copied and db.copy_results(scan_id) == ()
+        assert not scan.copied and db.copy_results(scan_id) == () and db.copy_check(scan_id) is None
         assert results_without_ids(db, scan_id) == results
         assert {w.wallet: (w.before_fetch_id, w.after_fetch_id) for w in db.scan_wallets(scan_id)} == frozen
         assert connection.execute("SELECT * FROM group_result ORDER BY group_name").fetchall() == groups
@@ -646,9 +647,52 @@ def test_ad6_a_scan_finished_before_the_copy_test_is_kept_and_can_get_one(tmp_pa
         assert job_id is not None and rig.worker.run_once()
         assert db.job(job_id).status is JobStatus.DONE and db.scan(scan_id).copied
         asked = [call for call in rig.transport.calls if call.query["market"] != PROBE_TOKEN]
-        assert len(asked) == len(windows) > 0 and db.copy_results(scan_id)
+        assert len(asked) == len(windows) > 0 and db.copy_results(scan_id) and db.copy_check(scan_id) is not None
         assert all(call.url.endswith("/prices-history") for call in rig.transport.calls)  # prices and nothing else
         assert connection.execute("SELECT * FROM price_window ORDER BY token_id, start_at").fetchall() == windows
+        assert results_without_ids(db, scan_id) == results
+    finally:
+        rig.store.close()
+
+
+def test_ad6_a_copy_test_without_its_check_is_cleared_and_can_be_run_again(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """AD-6, AD-22, FR-18b (Story 6.3, matrix "Version 9 file, Scan copied by Story 6.2's code"): a version 9 file
+    has Copy rows and no Random Group Check. Opened by this version, its finished Scan is still `done` with its
+    results, Hold-up rows and stored prices, but has no Copy Test and no Copy rows, and the change says so in the
+    log. Nothing runs by itself: a Copy Test job then gives it the same Copy rows again, with the check, and asks
+    Polymarket for no price, since every window is stored."""
+    path, scan_id, results, _ = finished_scan_file(tmp_path)
+    old = sqlite3.connect(path)
+    copied = old.execute("SELECT * FROM copy_result ORDER BY wallet, delay").fetchall()
+    windows = old.execute("SELECT * FROM price_window ORDER BY token_id, start_at").fetchall()
+    with old:  # what Story 6.2's schema was: this one without the check's table
+        old.execute("DROP TABLE copy_check")
+        old.execute("PRAGMA user_version = 9")
+    old.close()
+    assert copied and windows and store_module.SCHEMA_VERSION == 10
+    with caplog.at_level(logging.WARNING, logger="liquidoracle.data.store"):
+        rig = rig_for(path)
+    try:
+        assert "1 finished Scan(s) had a Copy Test without its Random Group Check" in caplog.text
+        db = rig.store
+        connection = db._connection()
+        assert connection.execute("PRAGMA user_version").fetchone() == (10,)
+        scan = db.scan(scan_id)
+        assert scan is not None and scan.step is ScanStep.DONE and not scan.data_rebuilt
+        assert not scan.copied and db.copy_results(scan_id) == () and db.copy_check(scan_id) is None
+        assert connection.execute("SELECT COUNT(*) FROM copy_result").fetchone() == (0,)
+        assert scan.job is not None and scan.job.status is JobStatus.DONE and db.claim_next_job() is None  # nothing was queued for it
+        assert results_without_ids(db, scan_id) == results and len(db.group_results(scan_id)) == 2
+        assert connection.execute("SELECT * FROM price_window ORDER BY token_id, start_at").fetchall() == windows
+
+        job_id = rig.jobs.start_copy_test(scan_id)
+        assert job_id is not None and rig.worker.run_once()
+        assert db.job(job_id).status is JobStatus.DONE and db.scan(scan_id).copied
+        assert rig.transport.calls == []  # no price request, and nothing else either
+        assert connection.execute("SELECT * FROM copy_result ORDER BY wallet, delay").fetchall() == copied
+        assert db.copy_check(scan_id) is not None
         assert results_without_ids(db, scan_id) == results
     finally:
         rig.store.close()
@@ -705,18 +749,20 @@ def test_ad5_an_outage_of_the_price_route_stops_the_scan_in_the_copy_phase(tmp_p
 
 
 def test_ad6_a_schema_change_keeps_the_copy_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """AD-6, AD-22 (Story 6.2): a later schema change keeps a Scan's Copy rows and the time it got them."""
+    """AD-6, AD-22 (Stories 6.2, 6.3): a later schema change keeps a Scan's Copy rows, its Random Group Check and
+    the time it got them."""
     path, scan_id, results, _ = finished_scan_file(tmp_path)
     db = Store(path)
-    copies, copied_at = db.copy_results(scan_id), db.scan(scan_id).copied_at
+    copies, check, copied_at = db.copy_results(scan_id), db.copy_check(scan_id), db.scan(scan_id).copied_at
     db.close()
-    assert copies and copied_at is not None
+    assert copies and check is not None and copied_at is not None
     monkeypatch.setattr(store_module, "SCHEMA_VERSION", NEXT_VERSION)
     monkeypatch.setattr(store_module, "SCHEMA_FILE", next_version_schema(tmp_path, "note TEXT"))
     db = Store(path)
     try:
         assert db._connection().execute("PRAGMA user_version").fetchone() == (NEXT_VERSION,)
         assert db.copy_results(scan_id) == copies and db.scan(scan_id).copied_at == copied_at
+        assert db.copy_check(scan_id) == check
         assert results_without_ids(db, scan_id) == results and not db.scan(scan_id).data_rebuilt
     finally:
         db.close()

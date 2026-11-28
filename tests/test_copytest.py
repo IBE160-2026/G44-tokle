@@ -29,10 +29,12 @@ from liquidoracle.core import copytest, holdup, rng
 from liquidoracle.core.prices import MAX_AGE
 from liquidoracle.data import synthetic
 from liquidoracle.data.errors import PolymarketUnavailable
-from liquidoracle.data.store import COPY_TEST, SCAN, SCAN_BEFORE, JobStatus, ScanStep, Store
+from liquidoracle.data.store import COPY_TEST, SCAN, SCAN_BEFORE, CopyTestRefused, JobStatus, ScanStep, Store
 from liquidoracle.records import (
     ActivityRow,
+    CopyCheck,
     CopyResult,
+    CopyTest,
     FollowerResult,
     Market,
     Position,
@@ -121,9 +123,10 @@ def test_fr18a_a_large_after_part_gives_100_drawn_with_the_seed() -> None:
 
 
 def test_ad15_the_copy_sample_has_its_own_random_purpose() -> None:
-    """AD-15: the draw's purpose is `copysample`, code 3, a code that never changes; the earlier purposes keep theirs."""
+    """AD-15: the draw's purpose is `copysample`, code 3, a code that never changes; the earlier purposes keep
+    theirs, and the Random Group Check's came after it (Story 6.3)."""
     assert copytest.PURPOSE == "copysample"
-    assert rng.PURPOSES == {"skilltest": 1, "holdup": 2, "copysample": 3}
+    assert rng.PURPOSES == {"skilltest": 1, "holdup": 2, "copysample": 3, "randomgroup": 4}
     many = [position(n) for n in range(250)]
     picks = rng.generator(SEED, "copysample", "0xw").choice(250, size=100, replace=False)
     assert copytest.copy_sample(many, seed=SEED, wallet="0xw") == tuple(many[i] for i in sorted(int(i) for i in picks))
@@ -426,9 +429,10 @@ class Planted:
         return started
 
     def forget_the_copy_test(self, scan_id: int, *, prices_too: bool = True) -> None:
-        """Make the finished Scan what one from before Story 6.2 is: no Copy rows, not marked, and (unless told
-        otherwise) no stored prices. The test's own write."""
+        """Make the finished Scan what one from before Story 6.2 is: no Copy rows, no Random Group Check, not
+        marked, and (unless told otherwise) no stored prices. The test's own write."""
         with sqlite3.connect(self.path) as db:
+            db.execute("DELETE FROM copy_check WHERE scan_id = ?", (scan_id,))
             db.execute("DELETE FROM copy_result WHERE scan_id = ?", (scan_id,))
             db.execute("DELETE FROM copy_sample WHERE scan_id = ?", (scan_id,))
             db.execute("UPDATE scan SET copied_at = NULL WHERE scan_id = ?", (scan_id,))
@@ -620,9 +624,9 @@ def test_ad5_a_waiting_lookup_can_run_between_any_two_units_of_the_copy_phase(pl
     scan_id, _ = planted.scan()
     planted.forget_the_copy_test(scan_id)
     calls: list[int] = []
-    results = scan_module.copy_scan(planted.client, planted.store, scan_id, lambda *a: None, lambda: calls.append(1))
+    copy = scan_module.copy_scan(planted.client, planted.store, scan_id, lambda *a: None, lambda: calls.append(1))
     assert len(calls) == 6 + REQUESTS  # the six tested Wallets (the quiet one is read, then not priced), then the requests
-    assert len(results) == len(PRICED)
+    assert len(copy.results) == len(PRICED)
 
 
 def test_ad19_the_copy_sample_is_cut_to_the_scans_as_of_time(planted: Planted) -> None:
@@ -778,7 +782,7 @@ def test_ad5_a_copy_test_job_that_may_not_start(tmp_path: Path, monkeypatch: pyt
             with pytest.raises(ValueError, match="no Scan|not a finished Scan without a Copy Test"):
                 scan_module.run_copy_test(None, db, refused, job_id=1)
             with pytest.raises(ValueError, match="no Scan|not a finished Scan without a Copy Test"):
-                db.save_copy_test(refused, [])
+                db.save_copy_test(refused, a_test(check=NO_POOL))
         assert db._connection().execute("SELECT COUNT(*) FROM job").fetchone() == (0,)
 
         first = jobs.start_copy_test(ok)
@@ -864,10 +868,21 @@ def a_copy(n: int, *, unread: bool = False) -> CopyResult:
     ))
 
 
+A_CHECK = CopyCheck(pool=2, passers=1, score=-0.25, drawn=0, at_or_above=None, p_value=None, shared_markets=3,
+                    passer_markets=40, not_fully_read=1)  # not what these Copy rows would give: the store keeps what it is handed
+NO_POOL = CopyCheck(0, 0, None, 0, None, None, 0, 0, 0)
+
+
+def a_test(*copies: CopyResult, check: CopyCheck = A_CHECK) -> CopyTest:
+    return CopyTest(copies, check)
+
+
 def test_ad22_copy_results_are_stored_with_the_step_that_finishes_the_scan(tmp_path: Path) -> None:
-    """AD-22, AD-5: a Scan finishes with its Copy results or not at all. They are read back by Wallet with their
-    delays shortest first; a Scan in which no Wallet was priced is still marked as having a Copy Test; a Wallet
-    twice, or a delay twice, is refused; and a failure after the step moved rolls everything back."""
+    """AD-22, AD-5 (matrix "A new Scan finishes", "Scan with no priced Wallet"): a Scan finishes with its Copy
+    Test or not at all, the Copy rows and the Random Group Check together. The rows are read back by Wallet with
+    their delays shortest first; a Scan in which no Wallet was priced is still marked as having a Copy Test, with
+    a check; a Wallet twice, a delay twice, or a Pool larger than the rows it comes with is refused, and so is a
+    row the Copy tables will not take, always as `CopyTestRefused` and with everything rolled back, the step too."""
     path = tmp_path / "live.db"
     Store(path).close()
     scan_id, empty, blocked = (hand_scan(path, [], step="ranked") for _ in range(3))
@@ -875,57 +890,75 @@ def test_ad22_copy_results_are_stored_with_the_step_that_finishes_the_scan(tmp_p
     try:
         groups = [counts(3, 1), counts(4, 2, holdup.COMPARISON)]
         twice = replace(a_copy(1), delays=(FollowerResult(60, 1, 0, 0.0, 1.0, 0.0),) * 2)
-        for wrong in ([a_copy(1), a_copy(1)], [twice]):
-            with pytest.raises(ValueError, match="twice|two results"):
+        for wrong in (a_test(a_copy(1), a_copy(1)), a_test(twice), a_test(a_copy(1))):
+            with pytest.raises(CopyTestRefused, match="twice|two results|larger than"):
                 db.finish_scan(scan_id, groups, wrong)
         assert db.scan(scan_id).step is ScanStep.RANKED and db.copy_results(scan_id) == () and not db.scan(scan_id).copied
+        assert db.copy_check(scan_id) is None
 
         with db._write() as raw:  # a row that should not be there: the insert fails after the step has moved
             raw.execute(
                 "INSERT INTO copy_sample (scan_id, wallet, cutoff, seed, after_positions, sampled, not_fully_read)"
                 " VALUES (?, ?, 0, 0, 1, 1, 0)", (blocked, a_copy(2).wallet),
             )
-        with pytest.raises(sqlite3.IntegrityError):
-            db.finish_scan(blocked, groups, [a_copy(2)])
+        with pytest.raises(CopyTestRefused, match="Copy tables refuse") as refused:
+            db.finish_scan(blocked, groups, a_test(a_copy(2), a_copy(3)))
+        assert isinstance(refused.value.__cause__, sqlite3.IntegrityError)
         assert db.scan(blocked).step is ScanStep.RANKED and db.group_results(blocked) == () and not db.scan(blocked).copied
+        assert db.copy_check(blocked) is None
 
-        copies = [a_copy(2, unread=True), a_copy(1)]
-        db.finish_scan(scan_id, groups, copies)
+        db.finish_scan(scan_id, groups, a_test(a_copy(2, unread=True), a_copy(1)))
         assert db.scan(scan_id).step is ScanStep.DONE and db.scan(scan_id).copied_at == db.now()
         assert db.copy_results(scan_id) == (a_copy(1), a_copy(2, unread=True))
+        assert db.copy_check(scan_id) == A_CHECK
+        assert db._connection().execute("SELECT cutoff, seed FROM copy_check WHERE scan_id = ?", (scan_id,)).fetchall() == [
+            (db.scan(scan_id).cutoff, db.scan(scan_id).seed)
+        ]
         assert db.copy_results(scan_id)[0].at(300).follower_return == pytest.approx(-3.25 / 390.125)
         seeds = db._connection().execute("SELECT DISTINCT cutoff, seed FROM copy_sample WHERE scan_id = ?", (scan_id,)).fetchall()
         assert seeds == [(db.scan(scan_id).cutoff, db.scan(scan_id).seed)]  # every result records its Seed (AD-15)
 
-        db.finish_scan(empty, groups, [])
-        assert db.scan(empty).copied and db.copy_results(empty) == ()
+        db.finish_scan(empty, groups, a_test(check=NO_POOL))
+        assert db.scan(empty).copied and db.copy_results(empty) == () and db.copy_check(empty) == NO_POOL
         assert [s.copied for s in db.scans()] == [False, True, True]  # newest first: blocked, empty, scan_id
 
         with db._write() as raw:
             raw.execute("DELETE FROM copy_sample WHERE scan_id = ?", (blocked,))
         db.finish_scan(blocked, groups, None)  # its Copy phase met an error: finished without a Copy Test
         assert db.scan(blocked).step is ScanStep.DONE and not db.scan(blocked).copied
-        assert len(db.group_results(blocked)) == 2 and db.copy_results(blocked) == ()
+        assert len(db.group_results(blocked)) == 2 and db.copy_results(blocked) == () and db.copy_check(blocked) is None
     finally:
         db.close()
 
 
 def test_ad22_a_finished_scans_copy_test_is_saved_once(tmp_path: Path) -> None:
-    """AD-22 (Story 6.2): `save_copy_test` adds the Copy rows of a finished Scan and marks it, in one transaction,
-    and refuses a second time; a failed save leaves the Scan without a Copy Test."""
+    """AD-22 (Stories 6.2, 6.3): `save_copy_test` adds the Copy rows and the Random Group Check of a finished Scan
+    and marks it, in one transaction, and refuses a second time; a failed save leaves the Scan without a Copy Test:
+    no rows and no check."""
     path = tmp_path / "live.db"
     Store(path).close()
     scan_id = hand_scan(path, [Row("0x" + "1" * 40)])
     db = Store(path)
     try:
-        with pytest.raises(ValueError, match="twice"):
-            db.save_copy_test(scan_id, [a_copy(1), a_copy(1)])
-        assert not db.scan(scan_id).copied and db.copy_results(scan_id) == ()
-        db.save_copy_test(scan_id, [a_copy(1)])
-        assert db.scan(scan_id).copied and db.copy_results(scan_id) == (a_copy(1),)
+        with pytest.raises(CopyTestRefused, match="twice"):
+            db.save_copy_test(scan_id, a_test(a_copy(1), a_copy(1)))
+        assert not db.scan(scan_id).copied and db.copy_results(scan_id) == () and db.copy_check(scan_id) is None
+        with db._write() as raw:  # a check that should not be there: the save fails after the Copy rows went in
+            raw.execute(
+                "INSERT INTO copy_check (scan_id, cutoff, seed, pool, passers, drawn, shared_markets, passer_markets,"
+                " not_fully_read) VALUES (?, 0, 0, 0, 0, 0, 0, 0, 0)", (scan_id,),
+            )
+        with pytest.raises(CopyTestRefused, match="Copy tables refuse"):
+            db.save_copy_test(scan_id, a_test(a_copy(1), a_copy(2)))
+        assert not db.scan(scan_id).copied and db.copy_results(scan_id) == ()  # the rows went back out with it
+        with db._write() as raw:
+            raw.execute("DELETE FROM copy_check WHERE scan_id = ?", (scan_id,))
+        db.save_copy_test(scan_id, a_test(a_copy(1), a_copy(2)))
+        assert db.scan(scan_id).copied and db.copy_results(scan_id) == (a_copy(1), a_copy(2))
+        assert db.copy_check(scan_id) == A_CHECK
         with pytest.raises(ValueError, match="not a finished Scan without a Copy Test"):
-            db.save_copy_test(scan_id, [a_copy(2)])
-        assert db.copy_results(scan_id) == (a_copy(1),)
+            db.save_copy_test(scan_id, a_test(a_copy(3), a_copy(4)))
+        assert db.copy_results(scan_id) == (a_copy(1), a_copy(2)) and db.copy_check(scan_id) == A_CHECK
     finally:
         db.close()
 
@@ -974,3 +1007,23 @@ def test_fr18a_the_offline_scans_priced_wallets_and_the_ones_with_no_prices_yet(
     assert results[address("steady-sharp")].sampled == 100
     real = [r for w, r in results.items() if r.after_positions > 100]
     assert len(real) == 1 and real[0].sampled == 100  # 0xd3a6e5: "priced 100 of 307"
+
+
+def test_fr18b_the_offline_scans_copy_pool_is_too_small_for_the_check(
+    offline_scan: tuple[Store, int, dict[str, holdup.Member]],
+) -> None:
+    """FR-18b, AD-14 (Story 6.3, matrix "Offline Scan of the Sample Dataset"; Edvard, 2026-11-28): offline only the
+    forecaster and the speed trader have prices, so they are the whole Copy Pool, and both are Passers: one
+    possible group, Not enough data, nothing drawn. Their score is still their average Follower Return, and the
+    Passers' samples (the steady sharp's too) hold 300 Markets, none shared. Whether the offline Pool grows is
+    decided in Story 6.5."""
+    db, scan_id, members = offline_scan
+    found = db.copy_check(scan_id)
+    assert found is not None
+    pool = {r.wallet: r.at(FIVE).follower_return for r in db.copy_results(scan_id) if copytest.in_pool(r)}
+    assert set(pool) == {address("forecaster"), address("speed-trader")}
+    assert all(holdup.group_of(members[w].verdict_before) == holdup.PASSERS for w in pool)
+    assert (found.pool, found.passers, found.drawn, found.at_or_above, found.p_value) == (2, 2, 0, None, None)
+    assert found.score == pytest.approx(sum(pool.values()) / 2)
+    assert (found.shared_markets, found.passer_markets, found.not_fully_read) == (0, 300, 0)
+    assert copytest.shown_verdict(found).value == "Not enough data"

@@ -770,13 +770,13 @@ def test_ad22_the_group_rows_and_the_done_step_are_one_transaction(tmp_path: Pat
         others = counts(1, 0, "others")
         for wrong in ([], [passers], [passers, passers], [passers, others], [passers, comparison, comparison]):
             with pytest.raises(ValueError, match="once each"):
-                db.finish_scan(scan_id, wrong, [])
+                db.finish_scan(scan_id, wrong, None)
         assert db.scan(scan_id).step is ScanStep.RANKED and db.group_results(scan_id) == ()
         with pytest.raises(ValueError, match="not at step"):
-            db.finish_scan(early, [passers, comparison], [])
+            db.finish_scan(early, [passers, comparison], None)
         assert db.scan(early).step is ScanStep.SHORTLISTED and db.group_results(early) == ()
         with pytest.raises(ValueError, match="no Scan"):
-            db.finish_scan(blocked + 1, [passers, comparison], [])
+            db.finish_scan(blocked + 1, [passers, comparison], None)
 
         with db._write() as raw:  # a row that should not be there: the insert fails after the step has moved
             raw.execute(
@@ -785,14 +785,14 @@ def test_ad22_the_group_rows_and_the_done_step_are_one_transaction(tmp_path: Pat
                 (blocked, HOLDUP_AFTER, holdup.COMPARISON, NOT_ENOUGH.value),
             )
         with pytest.raises(sqlite3.IntegrityError):
-            db.finish_scan(blocked, [passers, comparison], [])
+            db.finish_scan(blocked, [passers, comparison], None)
         assert db.scan(blocked).step is ScanStep.RANKED  # rolled back with the failed insert
         assert [r.group for r in db.group_results(blocked)] == [holdup.COMPARISON]
 
-        db.finish_scan(scan_id, [comparison, passers], [])
+        db.finish_scan(scan_id, [comparison, passers], None)
         assert db.scan(scan_id).step is ScanStep.DONE and db.group_results(scan_id) == (passers, comparison)
         with pytest.raises(ValueError, match="not at step"):
-            db.finish_scan(scan_id, [passers, comparison], [])
+            db.finish_scan(scan_id, [passers, comparison], None)
         assert db.group_results(scan_id) == (passers, comparison)
     finally:
         db.close()

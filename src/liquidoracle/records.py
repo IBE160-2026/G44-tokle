@@ -423,6 +423,46 @@ class CopyResult:
         raise KeyError(f"no result at a Copy Delay of {delay} seconds")
 
 
+class CopyVerdict(StrEnum):
+    """The three Copy Verdicts (PRD Glossary, FR-18b). The text is what the user reads."""
+
+    BEAT_RANDOM = "Beat random picks"
+    NO_BETTER = "No better than random picks"
+    NOT_ENOUGH_DATA = "Not enough data"
+
+
+@dataclass(frozen=True, slots=True)
+class CopyCheck:
+    """A Scan's Random Group Check at the Main Copy Delay (FR-18b, AD-22).
+
+    `pool` is the size of the Copy Pool and `passers` the Before-Cut-off Passers in it. `score` is those
+    Passers' average Follower Return, None when none of them is in the Pool. `drawn` random groups of
+    the Passers' size were drawn from the Pool and `at_or_above` of them scored at or above the Passers;
+    `p_value` is the Copy p-value. For *Not enough data* nothing is drawn: `drawn` is 0 and the other
+    two are None. `shared_markets` of the `passer_markets` Markets in the Passers' Copy Samples are held
+    by two or more Passers. `not_fully_read` counts the Pool's Wallets not fully read (AD-9).
+    """
+
+    pool: int
+    passers: int
+    score: float | None
+    drawn: int
+    at_or_above: int | None
+    p_value: float | None
+    shared_markets: int
+    passer_markets: int
+    not_fully_read: int
+
+
+@dataclass(frozen=True, slots=True)
+class CopyTest:
+    """A Scan's Copy Test (PRD Glossary): each priced Wallet's result and the Random Group Check on them.
+    The two are worked out together and stored together (AD-22)."""
+
+    results: tuple[CopyResult, ...]
+    check: CopyCheck
+
+
 @dataclass(frozen=True, slots=True)
 class Read[T]:
     """The rows of one list read from Polymarket, and whether every page was read (AD-3).

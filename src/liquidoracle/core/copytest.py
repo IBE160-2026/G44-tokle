@@ -5,25 +5,51 @@ Allowance, and pays the Market's fee. Each buy fill of a Position is copied at i
 part of it the Wallet still held at resolution. Pure: the prices are handed in, and the same Positions,
 fills, prices and Seed always give the same numbers (AD-15).
 
-The Random Group Check, which says whether the Passers' result could be luck, is Story 6.3.
+The Random Group Check then asks whether the Passers' result could be luck (FR-18b): their average
+Follower Return at the Main Copy Delay is set against that of 10,000 random groups of the same size
+drawn from the Copy Pool, the Scan's Wallets with enough priced bets.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+
+import numpy as np
 
 from liquidoracle.core.holdup import MIN_AFTER_BETS
 from liquidoracle.core.prices import price_at
 from liquidoracle.core.rng import generator
 from liquidoracle.core.skilltest import real_pnl
-from liquidoracle.records import ActivityRow, CopyResult, FollowerResult, Market, Position, PositionSet, PricePoint
+from liquidoracle.records import (
+    ActivityRow,
+    CopyCheck,
+    CopyResult,
+    CopyVerdict,
+    FollowerResult,
+    Market,
+    Position,
+    PositionSet,
+    PricePoint,
+)
 
 COPY_DELAYS = (60, 300, 1800)  # PRD Glossary, Copy Delay: 1, 5 and 30 minutes, in seconds
 MAIN_COPY_DELAY = 300  # PRD Glossary, Main Copy Delay: the only one that gives a Copy Verdict (FR-18b)
 SPREAD_ALLOWANCE = 0.005  # [ASSUMPTION] PRD Glossary: half a cent added to the price a follower pays
 SAMPLE_SIZE = 100  # [ASSUMPTION] PRD Glossary, Copy Sample: at most this many Positions per Wallet
 PURPOSE = "copysample"  # AD-15: the random purpose of the Copy Sample draw; the unit is the Wallet
+GROUP_PURPOSE = "randomgroup"  # AD-15: the random purpose of the Random Group Check
+GROUP_UNIT = "copy"  # AD-15: the unit of a group test is the test itself, so every Scan's check has this one id
+GROUPS = 10_000  # FR-18b: the random groups drawn
+MIN_GROUPS = 1_000  # [ASSUMPTION] FR-18b: with fewer different groups possible the check says Not enough data
+COPY_ALPHA = 0.05  # FR-18b: Beat random picks below this Copy p-value
+# FR-18b, AD-20: no Copy Verdict is shown while the shared-Markets gate fails (Edvard, 2026-11-28). It fails:
+# when 10 coin-flipper Passers hold the same 40 Markets the check passes in 301 of 1,000 planted Scans, against
+# a limit of 7% (tests/test_randomgroup.py, which also fails if this is True while the gate still fails). The
+# check does not know that Wallets sharing their bets win and lose together. Changing that is a plan change.
+COPY_VERDICT_SHOWN = False
+_DRAW_CELLS = 2_000_000  # the most random numbers held at once while drawing; never changes a result
 
 Key = tuple[str, str]  # (condition_id, token_id): one Position
 Fills = Mapping[Key, Sequence[ActivityRow]]
@@ -155,6 +181,91 @@ def copy_result(
         not_fully_read=not_fully_read,
         delays=tuple(follow(sample, fills, markets, points_of, delay) for delay in COPY_DELAYS),
     )
+
+
+def in_pool(result: CopyResult) -> bool:
+    """Is this priced Wallet in the Copy Pool (PRD Glossary)? It is with at least the Minimum After-bets Copy
+    Sample Positions priced at the Main Copy Delay, a Passer by the same rule as any other Wallet. A Wallet
+    with no Follower Return there (nothing spent) has no score to average and is not in it."""
+    main = result.at(MAIN_COPY_DELAY)
+    return main.priced >= MIN_AFTER_BETS and main.follower_return is not None
+
+
+def shared_markets(samples: Iterable[Iterable[Position]]) -> tuple[int, int]:
+    """Of the Markets in the Passers' Copy Samples, how many two or more Passers hold, and how many there are
+    (FR-18b). `samples` is one Copy Sample per Passer. By Market, not by outcome: two Passers on opposite
+    sides of one Market share it, because their results there are tied to each other all the same."""
+    holders = Counter(condition_id for sample in samples for condition_id in {p.condition_id for p in sample})
+    return sum(1 for count in holders.values() if count >= 2), len(holders)
+
+
+def random_group_check(
+    results: Sequence[CopyResult],
+    passers: Collection[str],
+    *,
+    seed: int,
+    shared: int,
+    passer_markets: int,
+) -> CopyCheck:
+    """The Random Group Check on a Scan's Copy results (FR-18b).
+
+    `passers` are the Scan's Before-Cut-off Passers; those in the Copy Pool are scored by their average
+    Follower Return at the Main Copy Delay, each Wallet counting equally. `GROUPS` random groups of the
+    same size are drawn from the Pool, no Wallet twice in a group, and the Copy p-value is
+    (1 + groups scoring at or above the Passers) / (1 + `GROUPS`). Nothing is drawn, and there is no
+    p-value, when no Passer is in the Pool or fewer than `MIN_GROUPS` different groups exist.
+
+    The Pool is put in address order and the check has its own random stream (AD-15), so the result
+    depends on the results and the Seed only. Scores are compared as exactly rounded sums (`math.fsum`),
+    which do not depend on the order of their terms: a drawn group that is the Passers themselves always
+    ties with them. `shared` and `passer_markets` (from `shared_markets`) are carried into the result; they
+    have no default, so a caller cannot store "0 of 0 Markets shared" by leaving them out.
+    """
+    wallets = [result.wallet for result in results]
+    if len(set(wallets)) != len(wallets):
+        raise ValueError("a Wallet is in the Random Group Check twice")
+    pool = sorted((result for result in results if in_pool(result)), key=lambda result: result.wallet)
+    returns = [result.at(MAIN_COPY_DELAY).follower_return for result in pool]
+    inside = [i for i, result in enumerate(pool) if result.wallet in passers]
+    size, picked = len(pool), len(inside)
+    unread = sum(1 for result in pool if result.not_fully_read)
+    target = math.fsum(returns[i] for i in inside)
+    score = target / picked if picked else None
+    if not picked or math.comb(size, picked) < MIN_GROUPS:
+        return CopyCheck(
+            pool=size, passers=picked, score=score, drawn=0, at_or_above=None, p_value=None,
+            shared_markets=shared, passer_markets=passer_markets, not_fully_read=unread,
+        )
+    rng = generator(seed, GROUP_PURPOSE, GROUP_UNIT)
+    at_or_above = 0
+    rows = max(1, _DRAW_CELLS // size)
+    for start in range(0, GROUPS, rows):
+        # One uniform number per Wallet and group: the Wallets with the `picked` smallest are the group, so no
+        # Wallet is in it twice. A stable sort has one answer whatever the system, also if two numbers tie.
+        drawn = rng.random((min(rows, GROUPS - start), size))
+        for group in np.argsort(drawn, axis=1, kind="stable")[:, :picked].tolist():
+            if math.fsum(returns[i] for i in group) >= target:
+                at_or_above += 1
+    p_value = (1 + at_or_above) / (1 + GROUPS)
+    return CopyCheck(
+        pool=size, passers=picked, score=score, drawn=GROUPS, at_or_above=at_or_above, p_value=p_value,
+        shared_markets=shared, passer_markets=passer_markets, not_fully_read=unread,
+    )
+
+
+def copy_verdict(check: CopyCheck) -> CopyVerdict:
+    """The Copy Verdict a check's numbers give (FR-18b): *Beat random picks* below a Copy p-value of 0.05,
+    else *No better than random picks*; *Not enough data* when the check drew nothing."""
+    if check.p_value is None:
+        return CopyVerdict.NOT_ENOUGH_DATA
+    return CopyVerdict.BEAT_RANDOM if check.p_value < COPY_ALPHA else CopyVerdict.NO_BETTER
+
+
+def shown_verdict(check: CopyCheck) -> CopyVerdict | None:
+    """The Copy Verdict to show for a check, or None while none is shown (`COPY_VERDICT_SHOWN`). *Not enough
+    data* is always shown: it claims nothing about the Passers, so the shared-Markets gate does not touch it."""
+    verdict = copy_verdict(check)
+    return verdict if COPY_VERDICT_SHOWN or verdict is CopyVerdict.NOT_ENOUGH_DATA else None
 
 
 def _key(position: Position) -> Key:
