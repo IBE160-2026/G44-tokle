@@ -580,3 +580,83 @@ def test_ux_dr30_offline_scans_page(tmp_path: Path) -> None:
         assert [s.size for s in store.scans()] == [SAMPLE_WALLETS]
     finally:
         store.close()
+
+
+# --- a finished Scan's Copy Test in the Scan list (UX-DR31; Story 6.4) ---------------------------------------
+
+
+def test_ux_dr31_a_finished_scan_says_whether_it_has_a_copy_test(rig: Rig) -> None:
+    """UX-DR31, FR-18 (Story 6.4): a finished Scan with its Copy Test is "Finished"; one without says so. Both start
+    with the word the container CI step reads, and neither has a Resume button."""
+    with_test, without = rig.start(), None
+    rig.finish(with_test)
+    without = rig.start()
+    rig.finish(without, copied=False)
+    rows = {row.scan_id: row for row in rig.page.view().rows}
+    assert (rows[with_test].status, rows[without].status) == ("Finished", "Finished · no Copy Test")
+    assert rows[without].status.startswith(sp.FINISHED) and rows[without].resume_label is None
+    assert rows[without].watchlist == "0"  # its Watchlist is shown all the same
+
+
+@pytest.mark.parametrize(
+    ("status", "done", "total", "text"),
+    [
+        (JobStatus.QUEUED, 0, 0, "Finished · Copy Test waiting to start"),
+        (JobStatus.RUNNING, 1_200, 18_000, "Finished · Copy Test running"),
+        (JobStatus.STOPPED, 1_200, 18_000, "Finished · Copy Test stopped at 1,200 of 18,000: Polymarket did not answer"),
+        (JobStatus.STOPPED, 0, 0, "Finished · Copy Test stopped: Polymarket did not answer"),
+        (JobStatus.INTERRUPTED, 1_200, 18_000, "Finished · Copy Test interrupted at 1,200 of 18,000"),
+        (JobStatus.INTERRUPTED, 0, 0, "Finished · Copy Test interrupted"),
+        (JobStatus.FAILED, 7, 18_000, "Finished · Copy Test failed"),
+        (JobStatus.DONE, 18_000, 18_000, "Finished · no Copy Test"),  # a job that ended and left no Copy Test
+    ],
+)
+def test_ux_dr31_a_finished_scans_row_tells_what_became_of_its_copy_test_job(
+    rig: Rig, status: JobStatus, done: int, total: int, text: str
+) -> None:
+    """UX-DR31, AD-5 (Story 6.4; EXPERIENCE.md *Scan list*): while a finished Scan has no Copy Test, its row says
+    what its last Copy Test job is doing or how it ended, and how far it got; it never offers Resume, since the
+    Scan is finished. Once the Scan has its Copy Test the row is plain "Finished" whatever jobs came before."""
+    scan_id = rig.start()
+    rig.finish(scan_id, copied=False)
+    job_id = rig.jobs.start_copy_test(scan_id)
+    assert job_id is not None
+    if status is not JobStatus.QUEUED:
+        assert rig.store.claim_job(job_id)
+        rig.store.update_progress(job_id, phase="copy", done=done, total=total, message="Copy Test: prices")
+        if status is JobStatus.INTERRUPTED:
+            rig.store.interrupt_running_jobs()
+        elif status is not JobStatus.RUNNING:
+            rig.store.finish_job(job_id, status, message="x", keep_progress=True)
+    row = rig.page.view().rows[0]
+    assert (row.status, row.resume_label) == (text, None)
+    assert sp.status_text(rig.store.scan(scan_id)) == text and rig.page.resume(scan_id) is False
+    rig.sql("UPDATE scan SET copied_at = ? WHERE scan_id = ?", NOW, scan_id)
+    assert rig.page.view().rows[0].status == "Finished"
+
+
+def test_ux_dr32_the_running_box_names_a_copy_test(rig: Rig) -> None:
+    """UX-DR32 (Story 6.4): while a Copy Test job is the queued or running work, the box says a Copy Test is
+    running, with the job's step, and that a new Scan can start when it finishes; a Scan's own box is unchanged."""
+    scan_id = rig.start()
+    assert rig.page.view().running.info == sp.RUNNING_INFO
+    rig.finish(scan_id, copied=False)
+    assert rig.page.start_copy_test(scan_id) and rig.page.open_scan().scan_id == scan_id
+    running = rig.page.view().running
+    assert running is not None and "".join((running.info[0], running.step, running.info[1])) == (
+        "A Copy Test is running (Copy Test). You can start a new Scan when it finishes."
+    )
+    assert rig.page.view().form.blocked and rig.page.start_copy_test(scan_id) is False
+
+
+def test_ad5_start_copy_test_needs_a_job_queue_and_a_scan_that_may_have_one(rig: Rig) -> None:
+    """AD-5, FR-18 (Story 6.4): nothing is queued for an unknown Scan, an unfinished one, one that has its Copy
+    Test, or by a page built without a job queue; a finished Scan without one gets exactly one job."""
+    unfinished = rig.start()
+    assert rig.page.start_copy_test(unfinished) is False and rig.page.start_copy_test(unfinished + 50) is False
+    rig.finish(unfinished)  # with its Copy Test
+    assert rig.page.start_copy_test(unfinished) is False
+    rig.sql("UPDATE scan SET copied_at = NULL WHERE scan_id = ?", unfinished)
+    assert ScansPage(rig.store, jobs=None, seed=SEED, rate=5.0).start_copy_test(unfinished) is False
+    assert rig.page.open_scan() is None
+    assert rig.page.start_copy_test(unfinished) is True and rig.page.start_copy_test(unfinished) is False
