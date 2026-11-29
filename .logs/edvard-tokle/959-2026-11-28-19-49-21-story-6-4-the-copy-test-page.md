@@ -61,8 +61,15 @@ Edvard svarte på spec-spørsmålene fra kvelden før («1a 2a 3a 4 yes 5 yes 6 
 - Plancommiten uten spørsmål (`9d3d262`) sa han var grei. Planen etter review og svarene hans: commit `20231f3`.
 - **Sluttkjøring på ferdig kode:** 2006 består, 0 feiler, ingen hoppet over (488 s). **Commits (lokalt, ikke pushet; vist til Edvard før push):** `828f661`, `9d3d262`, `20231f3`, `8f14a67`, `50727d6`, `d449e9a`, `ad9eb82`, `6c11c5b`, `e4a02b5`, så denne loggen.
 
+- **Pushet** etter Edvards «yeah push it» (gren `story-6-4-the-copy-test-page`, til `db08f09`); «Bets priced» som kolonnenavn godkjent av ham.
+- **CI etter push:** push-kjøringen hadde to røde jobber (macOS og Ubuntu, Python 3.12), PR-kjøringen av samme commit var grønn på alle ni. Edvard leste FAILED-linjene selv (de to, og Windows-jobben på `main` fra 28.11): tre ulike tester, alle tidsavhengige. «dont merge yet … make those not depend on timing n push again».
+- **Rettet, kun testkode:** tidsstempelet for Copy Test sammenlignes med en klokke som står stille (`tests/test_copytest.py`); Copy Test-fanens tester venter på Scans-siden og åpner fanen med adressen i stedet for Tilbake (`tests/browser/test_copytest_tab.py`); Watchlist-tooltipen pekes på med en ny hjelper `point_at` som ruller før pekeren flyttes, aldri underveis (`tests/browser/pages.py`, `test_watchlist_page.py`). macOS-feilen ble ikke gjenskapt lokalt (12 kjøringer). Den nye tooltip-testen feiler fortsatt på to plantede CSS-feil. De endrede testene besto 8 kjøringer på rad, og hele suiten: 2006 består, 0 feiler.
+- Forrige økt gikk tom før commit; commit og push ble gjort i en ny Claude Code-økt, som leste diffen først og tonet ned én kommentar som sa KI-ens gjetning om macOS-feilen som fakta.
+- Lukket i `issues.md`: den røde Windows-jobben på `main` (årsak funnet og rettet på grenen).
+
 ### Åpne punkter
-- CI på `main` (96a4d15) har fortsatt én rød jobb, Windows / Python 3.14; Edvard kopierer FAILED-linjene før noe merges.
+- `main` er rød til grenen er merget. macOS-feilen (Watchlist-tooltipen) ble ikke gjenskapt lokalt; følg macOS-jobbene på de neste kjøringene.
+- Andre nettlesertester bruker fortsatt driverens egen `hover` (graf-testene); ingen av dem har feilet i CI, og de er ikke skrevet om.
 - Scan-nummer på 2^63 eller mer i adressen gir feilsiden (500) i stedet for *Page not found*; gjelder også Watchlist, Hold-up og Resume fra før (`deferred-work.md`).
 - Story 6.5 endrer hva den offline Copy Test-siden viser; README-gjennomgangen og testen `test_fr18_the_offline_scans_copy_test_page` må oppdateres da.
 - `docs/accessibility-check.md` nevner ikke Scan-sidene; Copy Test-fanens nettlesertester bør inn når stage 2-avsnittet skrives.
