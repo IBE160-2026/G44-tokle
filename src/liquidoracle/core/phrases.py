@@ -14,7 +14,7 @@ Rounding is decimal and takes halves away from zero, never Python's round-half-t
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timezone, tzinfo
 from decimal import ROUND_HALF_UP, Decimal
 from numbers import Integral, Real
@@ -486,6 +486,42 @@ def rough_time(seconds: float) -> str:
     if halves == 2:
         return "about 1 hour"
     return f"about {halves // 2:,} hours" if halves % 2 == 0 else f"about {halves // 2:,}.5 hours"
+
+
+# --- Story 6.4: the Copy Test page's numbers (FR-18a, UX-DR36) -------------------------------------
+
+_TENTH = Decimal("0.1")
+
+
+def follower_return(value: float) -> str:
+    """Follower Return as a percentage with one decimal and a real minus sign (FR-18a, UX-DR36): "12.3%",
+    "−4.0%", never "−0.0%". The return is a fraction: 0.123 is 12.3%."""
+    tenths = Decimal(repr(_real(value, "Follower Return"))).scaleb(2).quantize(_TENTH, rounding=ROUND_HALF_UP)
+    sign = MINUS if tenths < 0 else ""
+    return f"{sign}{abs(tenths):,}%"
+
+
+def copy_delay(seconds: int) -> str:
+    """A Copy Delay as the Copy Test page names it (FR-18a): "5 min". A delay that is not a whole number of
+    minutes, or is none at all, is refused, never rounded."""
+    minutes, rest = divmod(_whole(seconds, "Copy Delay"), 60)
+    if rest or not minutes:
+        raise ValueError(f"a Copy Delay must be a whole number of minutes, got {seconds!r} seconds")
+    return f"{count(minutes)} min"
+
+
+def positions_left_out(left_out: Sequence[tuple[int, int]]) -> str:
+    """The line under the Copy Test table (FR-18a, EXPERIENCE.md *Positions with no recorded price*): "3 positions
+    left out at 5 min, 1 at 30 min: no recorded price." `left_out` is (Copy Delay in seconds, Positions left out
+    there), in the order shown; delays with none are not named, and with none at all the line is ""."""
+    counted = [(_whole(n, "count"), delay) for delay, n in left_out]  # every count is checked, also a 0
+    named = [(n, copy_delay(delay)) for n, delay in counted if n]
+    if not named:
+        return ""
+    (first, at), rest = named[0], named[1:]
+    parts = [f"{count(first)} {'position' if first == 1 else 'positions'} left out at {at}"]
+    parts += [f"{count(n)} at {delay}" for n, delay in rest]
+    return f"{', '.join(parts)}: no recorded price."
 
 
 def _whole(value: object, name: str) -> int:

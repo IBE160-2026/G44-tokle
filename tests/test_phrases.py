@@ -595,3 +595,49 @@ def test_ux_dr30_rough_time_refuses_a_non_number():
     """UX-DR30, AD-25: a duration that is not a finite number is refused, never written out."""
     with pytest.raises(ValueError):
         phrases.rough_time(float("nan"))
+
+
+# --- Story 6.4: the Copy Test page's numbers (FR-18a, UX-DR36) ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        (0.123, "12.3%"), (0.1234, "12.3%"), (0.12345, "12.3%"), (0.1235, "12.4%"), (0.0005, "0.1%"), (0.00049, "0.0%"),
+        (0.0, "0.0%"), (-0.0, "0.0%"), (-0.0004, "0.0%"), (-0.04, f"{phrases.MINUS}4.0%"), (-0.0345, f"{phrases.MINUS}3.5%"),
+        (1.0, "100.0%"), (12.3456, "1,234.6%"), (-1.0, f"{phrases.MINUS}100.0%"),
+    ],
+)
+def test_fr18a_follower_return_has_one_decimal_and_a_real_minus(value, text):
+    """FR-18a, UX-DR36, UX-DR14: Follower Return reads as a percentage with one decimal, halves away from zero, a
+    real minus sign, comma groups, and never "−0.0%"."""
+    assert phrases.follower_return(value) == text
+    assert "-" not in text
+
+
+@pytest.mark.parametrize("bad", [None, "0.1", True, float("nan"), float("inf")])
+def test_fr18a_follower_return_refuses_a_non_number(bad):
+    """FR-18a: a Follower Return that is not a finite number is refused, not shown."""
+    with pytest.raises(ValueError):
+        phrases.follower_return(bad)
+
+
+def test_fr18a_copy_delays_and_the_left_out_line():
+    """FR-18a, EXPERIENCE.md *Positions with no recorded price*: a Copy Delay reads in minutes, and the left-out line
+    names only the delays with Positions left out, the first with its noun (one "position", many "positions");
+    with none left out there is no line."""
+    assert [phrases.copy_delay(seconds) for seconds in (60, 300, 1800)] == ["1 min", "5 min", "30 min"]
+    assert phrases.positions_left_out([(60, 0), (300, 3), (1800, 1)]) == (
+        "3 positions left out at 5 min, 1 at 30 min: no recorded price."
+    )
+    assert phrases.positions_left_out([(60, 1), (300, 0), (1800, 0)]) == "1 position left out at 1 min: no recorded price."
+    assert phrases.positions_left_out([(60, 1_200), (300, 1_200), (1800, 1)]) == (
+        "1,200 positions left out at 1 min, 1,200 at 5 min, 1 at 30 min: no recorded price."
+    )
+    assert phrases.positions_left_out([(60, 0), (300, 0), (1800, 0)]) == "" == phrases.positions_left_out([])
+    for bad in (-1, None, 0.0, 2.0, True):  # a missing or odd count is refused, not read as "none left out" (review)
+        with pytest.raises(ValueError):
+            phrases.positions_left_out([(300, bad)])
+    for seconds in (0, 30, 90, -60, 60.0):  # not a whole number of minutes: refused, never rounded (review)
+        with pytest.raises(ValueError):
+            phrases.copy_delay(seconds)
