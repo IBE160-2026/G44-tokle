@@ -1164,7 +1164,7 @@ So that I can tell forecasters from speed traders.
 
 **Given** a Wallet's after part
 **When** its Copy Sample is drawn
-**Then** it is all Resolved Positions if at most 100 `[ASSUMPTION]`, otherwise 100 drawn with the Seed by one rule for every Wallet; the same Seed gives the same sample, and a Wallet with 250 after Positions shows "priced 100 of 250" (FR-18a, AD-15).
+**Then** it is all Resolved Positions if at most 100 `[ASSUMPTION]`, otherwise 100 drawn with the Seed by one rule for every Wallet; the same Seed gives the same sample, and a Wallet with 250 after Positions shows "priced 100 of 250" (FR-18a, AD-15). (Since Story 6.4, 2026-11-29: the N on the page is the sampled Positions that got a price at 5 minutes, so that Wallet reads "priced 100 of 250" only when all 100 are priced.)
 
 **Given** each buy fill of a Copy Sample Position
 **When** it is copied at its own time plus the Copy Delay
@@ -1255,10 +1255,10 @@ So that I do not mistake a single lucky Wallet for evidence.
 
 **Given** the per-Wallet table
 **When** it renders
-**Then** it has one row per Before-Cut-off Passer, ordered by Wallet address, never by profit, with "priced N of M" and, at 1, 5 and 30 minutes, Follower PnL and Follower Return next to the Wallet's own Real PnL on the same Positions; the 1- and 30-minute columns are tagged "Extra information" (FR-18a, UX-DR36)
+**Then** it has one row per Before-Cut-off Passer, ordered by Wallet address, never by profit, with "priced N of M" (N of the Wallet's M bets after the Cut-off Date got a price at 5 minutes) and, at 1, 5 and 30 minutes, Follower PnL and Follower Return next to the Wallet's own Real PnL on the same Positions; the 1- and 30-minute columns are tagged "Extra information" (FR-18a, UX-DR36)
 **And** its caption is "These per-Wallet numbers are not luck-checked, and the Random Group Check above gives no verdict: nothing on this page says a result was more than luck."
 **And** under it stand the positions left out per delay and "Follower PnL adds half a cent per share for the spread and ignores the follower's own price impact. The half cent comes from large liquid Markets; thin Markets were not measured and may cost more. So it is still an upper bound."
-**And** in Offline Mode the page carries the Hold-up page's sentence that the Passers are made-up Wallets built to have skill, not real traders
+**And** in Offline Mode the page says: "On the Sample Dataset, every Passer listed here is a made-up Wallet, not a real trader: no real Wallet passed before the Cut-off Date. Some are coin-flippers that passed by luck."
 **And** a Wallet opens its Verdict page with "← Back to Copy Test (Cut-off Date …)" (UX-DR37), and the page shows the Seed (FR-11); the table polish is what slips first.
 
 **Given** a finished Scan that has no Copy Test (Edvard, 2026-11-28)
@@ -1276,7 +1276,10 @@ Decisions when the story was planned (2026-11-28 and 2026-11-29):
 - **The table is ordered by Wallet address** (Edvard, 2026-11-28, the AI's proposal), so it does not read as a ranking.
 - **The caption** (Edvard, 2026-11-29, the AI's recommendation; rejected: the earlier "Only the Random Group Check above is.", which points at a result the page does not show).
 - **The upper-bound sentence** (Edvard, 2026-11-29, the AI's recommendation; rejected: keeping the earlier wording). The earlier wording said Follower PnL "ignores the spread", which has been wrong since Story 6.2 added the Spread Allowance; the AI found it while writing the spec.
-- **The Offline Mode note** (Edvard, 2026-11-29, the AI's recommendation; rejected: no note): the sentence he added to the Hold-up page in Story 5.2.
+- **The Offline Mode note** (Edvard, 2026-11-29, the AI's recommendation; rejected: no note). First approved as the sentence he added to the Hold-up page in Story 5.2; the code review showed that sentence is not true here (it says the Passers were "built to have skill", and six of the ten rows offline are coin-flippers that passed by luck), so the page has a sentence of its own (Edvard, 2026-11-29, after the review; rejected: keeping the Hold-up page's sentence).
+- **"priced N of M" counts what was priced** (Edvard, 2026-11-29, after the review, the AI's recommendation; rejected: N as the size of the drawn sample, the PRD's first wording): N is the bets that got a price at 5 minutes. With the sample's size, a Wallet with no recorded prices read "priced 100 of 100" beside a row of dashes. FR-18a says so now.
+- **The table lists every Passer, also one with nothing priced** (Edvard, 2026-11-29, after the review; rejected: only the Wallets with something priced). The approved spec's scenario table had said "two table rows" for the offline Scan; it has ten. The AI's mistake, found when the app was run.
+- **Two lines the AI added after the review, accepted by Edvard** (2026-11-29): who a Passer is, under the table's title, and that a row opens the Wallet's Verdict for the whole Scan.
 - The AI's choices, listed to Edvard: the table shows the Passers only (FR-18a); the tab is on every finished Scan, so a Scan without a Copy Test has a place for its button; the estimate beside the button is left out in Offline Mode, where nothing is requested; the no-verdict sentence reads "The Random Group Check gives no verdict, because in the app's own tests it passed by luck too often when Passers share Markets; the README says why."; the Scan list's status texts are "Finished"; "Finished · no Copy Test"; "Finished · Copy Test waiting to start"; "Finished · Copy Test running"; "Finished · Copy Test stopped at 1,200 of 18,000: Polymarket did not answer"; "Finished · Copy Test interrupted at 1,200 of 18,000"; "Finished · Copy Test failed"; while a Copy Test job is queued or running the Scans page's box says "A Copy Test is running (…). You can start a new Scan when it finishes."; a test fails if the verdict switch (`COPY_VERDICT_SHOWN`) is turned on, so that turning it on plans this page again.
 
 ### Story 6.5: Copy windows in the Sample Dataset
