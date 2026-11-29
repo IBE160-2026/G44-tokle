@@ -2,7 +2,7 @@
 title: "PRD: LiquidOracle"
 status: final
 created: 2026-10-12
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # PRD: LiquidOracle
@@ -60,7 +60,7 @@ v1 is built in three stages, each a working app: (1) a verdict for the whole wal
   2. When it finishes, the Watchlist shows 7 Wallets rated *Skilled (high confidence)*, with the note "at least about 2 of the 200 Wallets with a Verdict would pass by luck alone, probably more, because these Wallets were picked for high profit".
   3. Re-rated on only the bets that resolved before June, all 7 still pass: they are the Before-Cut-off Passers. The other scanned Wallets, rated on the same bets, that did not pass form the Comparison Group.
   4. The Hold-up Test: on the bets opened after June, the Passers kept beating the odds (*Skilled (high confidence)* on 640 later bets); the Comparison Group did not.
-  5. The Copy Test: a follower copying the Passers 5 minutes late, after fees, would have earned an average return that only 0.4% of 10,000 random groups of 7 Wallets from the same Scan matched (*Beat random picks*). (Since 2026-11-28: no Copy Verdict but *Not enough data* is shown while the shared-Markets gate fails, FR-18b.)
+  5. The Copy Test: a follower copying the Passers 5 minutes late, after fees, would have earned an average return that only 0.4% of 10,000 random groups of 7 Wallets from the same Scan matched (*Beat random picks*). (Since 2026-11-28: no Copy Verdict but *Not enough data* is shown while the shared-Markets gate fails, FR-18b; the page then shows the Copy Pool's size, the Passers in it and their shared Markets, and no percentage.)
   6. Per Wallet, 5 of the 7 still make money at 5 minutes; on the other 2 the profit vanishes already at a 1-minute delay: speed traders. The page notes that these single-Wallet numbers are not luck-checked. He keeps the 5 forecasters on his list.
 
 - **UJ-5. Jonas sees where the edge is** (stage 3, parked: not built).
@@ -279,14 +279,14 @@ Checks:
 - 7 coin-flipper Passers holding the same side of the same 40 Markets get p < 0.05 in at most 7% of 1,000 runs.
 
 #### FR-18: Copy Test (milestone 2c)
-For each Before-Cut-off Passer, the Copy Test shows what a follower copying its buys late would have made (FR-18a), and checks the Passers as a group against random picks from the same Scan (FR-18b), on recorded prices (FR-18c). The page shows the Random Group Check first, then the per-Wallet numbers. A Scan that finished without a Copy Test can get one afterwards from a "Run Copy Test" button, on the data the Scan stored; the app never starts it by itself (Edvard, 2026-11-28).
+For each Before-Cut-off Passer, the Copy Test shows what a follower copying its buys late would have made (FR-18a), and checks the Passers as a group against random picks from the same Scan (FR-18b), on recorded prices (FR-18c). The page shows the Random Group Check first, then the per-Wallet numbers. A Scan that finished without a Copy Test can get one afterwards from a "Run Copy Test" button on its Copy Test tab, on the data the Scan stored; the app never starts it by itself (Edvard, 2026-11-28).
 
 ##### FR-18a: Follower PnL and Follower Return
 For each Before-Cut-off Passer, over its Copy Sample, the system shows Follower PnL and Follower Return at each Copy Delay next to the Wallet's own Real PnL over the same Positions.
 - Every buy fill is copied at its own time plus the Copy Delay. A Position is priced at a Copy Delay only when every one of its buy fills has a recorded price there; otherwise the whole Position is left out of that delay's sum, and the count of left-out Positions is shown (Edvard, 2026-11-28).
 - Every Wallet is priced on its Copy Sample; the page shows "priced N of M after Positions" and says the numbers rest on a sample. A Wallet with 250 after Positions shows "priced 100 of 250"; the same Seed gives the same sample.
 - Follower PnL includes the Spread Allowance. The page states its limits: the allowance comes from large liquid Markets, where the gap between buyers and sellers had a median of 1 cent and a 90th percentile of 3 cents; thin Markets were not measured and may cost more; and the follower's own price impact is ignored. Follower PnL is therefore still an upper bound.
-- The per-Wallet numbers are marked as not luck-checked; only the Random Group Check is. The 1- and 30-minute results are marked as extra information, with no Copy Verdict.
+- The per-Wallet numbers are marked as not luck-checked; only the Random Group Check is. The 1- and 30-minute results are marked as extra information, with no Copy Verdict. (Since Story 6.4, 2026-11-29: while no Copy Verdict is shown, the table's caption also says that the Random Group Check gives no verdict, so nothing on the page says a result was more than luck. The table lists the Passers by Wallet address, never by profit.)
 
 Checks:
 - The speed-trader Synthetic Wallet has Follower PnL ≤ 0 at a 5-minute Copy Delay.
@@ -296,7 +296,7 @@ Checks:
 ##### FR-18b: Random Group Check
 At the Main Copy Delay, the Passers' score is the average Follower Return of the Passers in the Copy Pool, each Wallet counting equally. The system draws 10,000 random groups of the same size from the Copy Pool (no Wallet twice in one group) and scores each the same way. Copy p-value = (1 + number of random groups scoring ≥ the Passers) / (1 + 10,000). Copy Verdict: *Beat random picks* (Copy p-value < 0.05), *No better than random picks*, or *Not enough data* when no Passer is in the Copy Pool or fewer than 1,000 different groups of that size can be drawn from it. `[ASSUMPTION: 1,000]` It runs with a Seed, like the Skill Test.
 - Only the Main Copy Delay gives a Copy Verdict: testing three delays would give luck three chances to pass.
-- The page shows the Copy p-value as "random groups did as well in X% of draws". When no random group scores as well as the Passers, it says "no random group did as well in 10,000 draws", never a percentage (the floor of 1/10,001 would read as a false "0.01% of draws").
+- The page shows the Copy p-value as "random groups did as well in X% of draws". When no random group scores as well as the Passers, it says "no random group did as well in 10,000 draws", never a percentage (the floor of 1/10,001 would read as a false "0.01% of draws"). **Not shown while no Copy Verdict is shown** (Edvard, 2026-11-28, Story 6.4): the Copy p-value is then on the page in no wording, because a percentage beside a list of traders reads as proof whatever a warning beside it says. The README carries it with the reasoning. The phrase comes back together with the Copy Verdict, which is a plan change.
 - The page shows how many of the Passers' Copy Sample Markets are shared by two or more Passers.
 
 Checks:

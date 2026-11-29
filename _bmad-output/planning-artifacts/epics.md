@@ -166,7 +166,7 @@ Stage marks as in EXPERIENCE.md. A page or element of a later stage is absent un
 - UX-DR33: Scan header and tabs: eyebrow "WALLET SCAN", title "Scan of N Wallets", ledes with Cut-off Date, run date, population, "N of 100 Markets used", Seed; a third line "Shortlist of about 600 by a quick profit estimate · 4 Wallets not fully read"; Scan summary card; a disclosure listing Markets "not used: partial"; tabs *Watchlist* · *Hold-up Test* · *Copy Test* as links in a navigation region named "Scan" with the current page marked (not an ARIA tab list).
 - UX-DR34: Watchlist: table "Wallets rated Skilled (high confidence)" with Wallet (in-app link named "Open Verdict for Wallet …"), Verdict pill, Odds, Resolved bets, Real PnL; no rank column; caption on the sort; "Not fully read" tag with its tooltip; the Minimum Luck Passes info box; whole-row hover with the address as the one link; empty Watchlist sentence.
 - UX-DR35: Hold-up Test: two group cards (Verdict pill, odds phrase, resolved bets counted, Real PnL, Wallets in group, dropped, not fully read), the note under them, the dropped-share warning above, and the states for no Passers, empty Comparison Group and a group too small.
-- UX-DR36: Copy Test: Random Group Check first (Copy Verdict pill without dots, the Copy p-value phrase, shared-Markets line, not-fully-read count), then the per-Wallet table (1, 5, 30 min with "Extra information" tags on 1 and 30, caption "These per-Wallet numbers are not luck-checked …"), left-out counts per delay, the upper-bound sentence; *Not enough data* with its reason. (Since 2026-11-28: no Copy Verdict but *Not enough data* is shown while the shared-Markets gate fails, FR-18b; the pill and the phrase are planned again with Story 6.4.)
+- UX-DR36: Copy Test: Random Group Check first (Copy Verdict pill without dots, the Copy p-value phrase, shared-Markets line, not-fully-read count), then the per-Wallet table (1, 5, 30 min with "Extra information" tags on 1 and 30, caption "These per-Wallet numbers are not luck-checked …"), left-out counts per delay, the upper-bound sentence; *Not enough data* with its reason. (Since 2026-11-28: no Copy Verdict but *Not enough data* is shown while the shared-Markets gate fails, FR-18b. Planned again with Story 6.4 (Edvard, 2026-11-28 and 2026-11-29): the Copy p-value phrase is not on the page in any wording; the first card gives the Copy Pool's size, the Passers in it, the shared-Markets line and the not-fully-read count; the caption and the upper-bound sentence are the ones in Story 6.4's acceptance criteria; the "Run Copy Test" button is on the tab.)
 - UX-DR37: Back link on the Verdict page when opened from a Watchlist or Copy Test: "← Back to Watchlist (Cut-off Date 1 July 2025)"; Verdict pages opened from a Scan show that Scan's result for that scope (AD-22), with the two-window line and "Computed on 1,234 bets around the Cut-off Date 1 July 2025 · Seed 44" in the honesty notes (Edvard, 2026-11-26, Story 4.5).
 
 **Stage 3 additions**
@@ -1242,24 +1242,42 @@ Measured while building (2026-11-28, with the app's own follower and check code;
 ### Story 6.4: The Copy Test page
 
 As a user,
-I want the luck-checked result first and the per-Wallet numbers clearly marked as not luck-checked,
+I want what the Random Group Check can say first, and the per-Wallet numbers clearly marked as not luck-checked,
 So that I do not mistake a single lucky Wallet for evidence.
 
 **Acceptance Criteria:**
 
 **Given** a finished Scan
-**When** the user opens the *Copy Test* tab (now shown in the Scan tabs)
-**Then** the top shows the Random Group Check at 5 minutes: the Copy Verdict pill (no dots) and "random groups did as well in X% of draws" (one decimal under 10%), or "no random group did as well in 10,000 draws" when none did, never a percentage (FR-18b, UX-DR36, AD-25). **Changed by Story 6.3 (2026-11-28):** the shared-Markets gate fails, so no Copy Verdict pill is shown except *Not enough data*. To settle with Edvard when this story is planned: whether the page gives the Copy p-value phrase at all without a verdict (it carries the same claim the gate showed to be about six times too generous), and where the shared-Markets count stands as its warning
-**And** under it "N of the Passers' Markets are shared by two or more Passers." and how many Pool Wallets are not fully read; a *Not enough data* Copy Verdict gives its reason.
+**When** the user opens the *Copy Test* tab (shown in the Scan tabs of every finished Scan)
+**Then** the first card is the Random Group Check at 5 minutes, and it always shows: Wallets in the Copy Pool, Passers in it, "N of the Passers' M Markets are shared by two or more Passers." and how many Pool Wallets are not fully read (FR-18b, UX-DR36, AD-25)
+**And** no Copy Verdict pill is shown except *Not enough data*, with its reason; when the check drew its groups, one sentence says that the check gives no verdict and that the README says why (FR-18b: the shared-Markets gate fails, Story 6.3)
+**And** the Copy p-value is shown nowhere on the page, in no wording, and neither is the Passers' average Follower Return (Edvard, 2026-11-28).
 
 **Given** the per-Wallet table
 **When** it renders
-**Then** it shows Follower PnL and Follower Return at 1, 5 and 30 minutes next to the Wallet's own Real PnL on the same Positions, the 1- and 30-minute columns tagged "Extra information", the caption "These per-Wallet numbers are not luck-checked. Only the Random Group Check above is.", "priced N of M" per Wallet, positions left out per delay, and "Follower PnL ignores the spread and the follower's own price impact, so it is an upper bound." with the Spread Allowance's limits (FR-18a, UX-DR36)
+**Then** it has one row per Before-Cut-off Passer, ordered by Wallet address, never by profit, with "priced N of M" and, at 1, 5 and 30 minutes, Follower PnL and Follower Return next to the Wallet's own Real PnL on the same Positions; the 1- and 30-minute columns are tagged "Extra information" (FR-18a, UX-DR36)
+**And** its caption is "These per-Wallet numbers are not luck-checked, and the Random Group Check above gives no verdict: nothing on this page says a result was more than luck."
+**And** under it stand the positions left out per delay and "Follower PnL adds half a cent per share for the spread and ignores the follower's own price impact. The half cent comes from large liquid Markets; thin Markets were not measured and may cost more. So it is still an upper bound."
+**And** in Offline Mode the page carries the Hold-up page's sentence that the Passers are made-up Wallets built to have skill, not real traders
 **And** a Wallet opens its Verdict page with "← Back to Copy Test (Cut-off Date …)" (UX-DR37), and the page shows the Seed (FR-11); the table polish is what slips first.
 
 **Given** a finished Scan that has no Copy Test (Edvard, 2026-11-28)
-**When** the user looks at it
-**Then** a "Run Copy Test" button starts the Copy Test for that Scan; the app never starts it by itself. To settle when this story is planned: where the button sits (the Scan list, the Copy Test tab, or both), what it shows while another job runs, a second click, Offline Mode, a Scan whose data was rebuilt (no frozen snapshots: no Copy Test), and what the Scan's row says after a Copy Test job that stopped, failed or was interrupted (since Story 6.2 the row still says "Finished", with no trace of the job).
+**When** the user opens its *Copy Test* tab
+**Then** the tab says so, says about how many price requests a Copy Test makes and roughly how long it takes, and has a "Run Copy Test" button; the app never starts it by itself
+**And** a press queues the Copy Test job and lands on the Scans page, where the progress is; the Scan's row there says "Finished · no Copy Test" until it has one
+**And** while another Scan or Copy Test is queued or running, the button is visible and unavailable, with a line saying why; a second press starts nothing new; Offline Mode behaves like a live run; a Scan whose data was rebuilt has no button and one sentence saying that a Copy Test cannot be run for it; after a Copy Test job that stopped, was interrupted or failed, the tab and the Scan's row say so and the button is offered again.
+
+Decisions when the story was planned (2026-11-28 and 2026-11-29):
+
+- **The luck number is not on the page** (Edvard, 2026-11-28): "a % sitting next to a list of traders reads like proof no matter what the box above it says, n people skip warning boxes. the readme is where someone actually reads the reasoning so it can live there". Rejected: the AI's recommendation, the number inside a warning box with the shared-Markets count right under it. The README carries what the number means and what the planted tests measured.
+- The Passers' average Follower Return is not shown over the table either: it is the same kind of number (the AI's choice, by Edvard's reasoning; listed to him before he approved the spec).
+- **The button sits on the Copy Test tab only** (Edvard, 2026-11-28, the AI's recommendation; rejected: the Scan list, or both): the tab has room to say what starts, and one place means fewer states.
+- **The button's states** are those of the last criterion (Edvard, 2026-11-28, as the AI proposed them).
+- **The table is ordered by Wallet address** (Edvard, 2026-11-28, the AI's proposal), so it does not read as a ranking.
+- **The caption** (Edvard, 2026-11-29, the AI's recommendation; rejected: the earlier "Only the Random Group Check above is.", which points at a result the page does not show).
+- **The upper-bound sentence** (Edvard, 2026-11-29, the AI's recommendation; rejected: keeping the earlier wording). The earlier wording said Follower PnL "ignores the spread", which has been wrong since Story 6.2 added the Spread Allowance; the AI found it while writing the spec.
+- **The Offline Mode note** (Edvard, 2026-11-29, the AI's recommendation; rejected: no note): the sentence he added to the Hold-up page in Story 5.2.
+- The AI's choices, listed to Edvard: the table shows the Passers only (FR-18a); the tab is on every finished Scan, so a Scan without a Copy Test has a place for its button; the estimate beside the button is left out in Offline Mode, where nothing is requested; the no-verdict sentence reads "The Random Group Check gives no verdict, because in the app's own tests it passed by luck too often when Passers share Markets; the README says why."; the Scan list's status texts are "Finished"; "Finished · no Copy Test"; "Finished · Copy Test waiting to start"; "Finished · Copy Test running"; "Finished · Copy Test stopped at 1,200 of 18,000: Polymarket did not answer"; "Finished · Copy Test interrupted at 1,200 of 18,000"; "Finished · Copy Test failed"; while a Copy Test job is queued or running the Scans page's box says "A Copy Test is running (…). You can start a new Scan when it finishes."; a test fails if the verdict switch (`COPY_VERDICT_SHOWN`) is turned on, so that turning it on plans this page again.
 
 ### Story 6.5: Copy windows in the Sample Dataset
 
