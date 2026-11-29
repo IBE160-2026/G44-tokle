@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
-from playwright.sync_api import Browser, BrowserContext, Page, Route
+from playwright.sync_api import Browser, BrowserContext, Locator, Page, Route
 
 START = datetime(2026, 11, 24, 12, 0, tzinfo=timezone.utc)
 
@@ -82,6 +82,30 @@ def box(page: Page, selector: str) -> dict:
 
 def style(page: Page, selector: str, prop: str) -> str:
     return page.locator(selector).first.evaluate(f"(el) => getComputedStyle(el).getPropertyValue('{prop}')")
+
+
+def point_at(page: Page, target: Locator, *, x: float | None = None, scroll: bool = True) -> float:
+    """Put the real pointer on `target`, a little below its upper edge, travelling there in small steps as a hand
+    does, and return the x it stopped at. `x` keeps the pointer on a given vertical line.
+
+    `Locator.hover` scrolls its target into view and then checks, again and again until a time limit, that
+    nothing covers it. A tooltip that is open only while the pointer is on its tag closes at that scroll, because
+    the pointer is then over something else; whether the check sees the tooltip or the row's link under the
+    pointer is a matter of timing (it failed on CI, macOS, 29 November 2026: the row's link was under the
+    pointer; not reproduced locally). Here the target is put in the middle of the window before the pointer goes
+    anywhere (`scroll`; pass False while something must stay open), the pointer travels a straight line, and what
+    is under it is asserted at once.
+    """
+    if scroll:
+        target.evaluate("e => e.scrollIntoView({ block: 'center', inline: 'nearest' })")
+    found = target.bounding_box()
+    assert found is not None, "the pointer's target is not on the page"
+    at_x = found["x"] + found["width"] / 2 if x is None else x
+    at_y = found["y"] + min(found["height"] / 2, 12)
+    page.mouse.move(at_x, at_y, steps=8)
+    under = target.evaluate("(e, [x, y]) => e.contains(document.elementFromPoint(x, y))", [at_x, at_y])
+    assert under, "something else is under the pointer"
+    return at_x
 
 
 def assert_no_sideways_scroll(page: Page, label: str) -> None:

@@ -173,7 +173,7 @@ def copy_result(
     *,
     not_fully_read: bool = False,
 ) -> CopyResult:
-    """One priced Wallet's result at every Copy Delay, over its Copy Sample ("priced N of M", FR-18a)."""
+    """One priced Wallet's result at every Copy Delay, over its Copy Sample (FR-18a)."""
     return CopyResult(
         wallet=wallet,
         after_positions=after_positions,

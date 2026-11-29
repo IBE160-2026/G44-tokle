@@ -194,7 +194,7 @@ CREATE TABLE group_result (
 
 -- A Scan's Copy Test, one row per priced Wallet (FR-18a, AD-22): every Before-Cut-off Passer and every other
 -- top-N Wallet with at least the Minimum After-bets. after_positions is M, the tested Positions of its after
--- part as the Scan froze it; sampled is N, its Copy Sample ("priced N of M"), drawn with the Scan's Seed.
+-- part as the Scan froze it; sampled is the size of its Copy Sample, drawn with the Scan's Seed.
 -- not_fully_read: its before or after part was not fully read (AD-9).
 CREATE TABLE copy_sample (
     scan_id         INTEGER NOT NULL REFERENCES scan (scan_id) ON DELETE CASCADE,

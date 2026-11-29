@@ -730,11 +730,12 @@ def test_ad5_a_stopped_copy_test_job_is_followed_by_one_that_goes_on(
     assert scan.step is ScanStep.DONE and not scan.copied and planted.store.copy_results(scan_id) == ()
     assert planted.other_results(scan_id) == before
     assert planted.jobs.resume_scan(scan_id) is None
-    # What the Scans page shows for it today (its own state is settled with the button, Story 6.4): nothing runs,
-    # the Scan is still Finished, and Start Scan is free again.
+    # What the Scans page shows for it (Story 6.4): nothing runs, the Scan is still Finished and its row says how
+    # far the Copy Test got, and Start Scan is free again.
     view = ScansPage(planted.store, jobs=planted.jobs, seed=SEED, rate=5.0).view()
     assert view.running is None and not view.form.blocked
-    assert (view.rows[0].status, view.rows[0].resume_label) == ("Finished", None)
+    assert view.rows[0].status == f"Finished · Copy Test stopped at 30 of {REQUESTS}: Polymarket did not answer"
+    assert view.rows[0].resume_label is None
 
     planted.client.fail_from = None
     second = planted.jobs.start_copy_test(scan_id)
@@ -843,9 +844,10 @@ def test_ad5_a_bug_in_the_copy_phase_does_not_cost_a_new_scan_its_results(
 
 
 def test_ux_dr31_the_scans_page_while_a_copy_test_job_is_open(planted: Planted) -> None:
-    """UX-DR31, UX-DR32 (Story 6.2; the button is Story 6.4): while a Copy Test job is queued or running, the Scans
-    page shows it as the running work with the job's own step, the Scan's row still says Finished, and Start Scan
-    is unavailable."""
+    """UX-DR31, UX-DR32 (Story 6.2; the row's words and the box's are Story 6.4's): while a Copy Test job is queued
+    or running, the Scans page shows it as the running work with the job's own step, in a box that names a Copy
+    Test; the Scan's row still starts with Finished and says the Copy Test is waiting; Start Scan is unavailable.
+    When the job is done the row is plain Finished."""
     scan_id, _ = planted.scan()
     planted.forget_the_copy_test(scan_id)
     page = ScansPage(planted.store, jobs=planted.jobs, seed=SEED, rate=5.0)
@@ -854,8 +856,10 @@ def test_ux_dr31_the_scans_page_while_a_copy_test_job_is_open(planted: Planted) 
     view = page.view()
     assert view.running is not None and (view.running.scan_id, view.running.job_id) == (scan_id, job_id)
     assert view.running.step == "Copy Test" and view.form.blocked
-    assert view.rows[0].status == "Finished" and view.rows[0].resume_label is None
+    assert view.running.info == ("A Copy Test is running (", "). You can start a new Scan when it finishes.")
+    assert view.rows[0].status == "Finished · Copy Test waiting to start" and view.rows[0].resume_label is None
     assert planted.worker.run_once() and page.view().running is None
+    assert page.view().rows[0].status == "Finished"
 
 
 # --- what the store keeps (AD-22) ------------------------------------------------------------------------
@@ -886,7 +890,10 @@ def test_ad22_copy_results_are_stored_with_the_step_that_finishes_the_scan(tmp_p
     path = tmp_path / "live.db"
     Store(path).close()
     scan_id, empty, blocked = (hand_scan(path, [], step="ranked") for _ in range(3))
-    db = Store(path)
+    # A clock the test holds still: `copied_at` is compared with it below, and with the real clock a second could
+    # pass between the write and the read (it did once on CI, Windows, 28 November 2026).
+    stored_at = 1_790_000_123
+    db = Store(path, clock=lambda: float(stored_at))
     try:
         groups = [counts(3, 1), counts(4, 2, holdup.COMPARISON)]
         twice = replace(a_copy(1), delays=(FollowerResult(60, 1, 0, 0.0, 1.0, 0.0),) * 2)
@@ -908,7 +915,7 @@ def test_ad22_copy_results_are_stored_with_the_step_that_finishes_the_scan(tmp_p
         assert db.copy_check(blocked) is None
 
         db.finish_scan(scan_id, groups, a_test(a_copy(2, unread=True), a_copy(1)))
-        assert db.scan(scan_id).step is ScanStep.DONE and db.scan(scan_id).copied_at == db.now()
+        assert db.scan(scan_id).step is ScanStep.DONE and db.scan(scan_id).copied_at == stored_at
         assert db.copy_results(scan_id) == (a_copy(1), a_copy(2, unread=True))
         assert db.copy_check(scan_id) == A_CHECK
         assert db._connection().execute("SELECT cutoff, seed FROM copy_check WHERE scan_id = ?", (scan_id,)).fetchall() == [

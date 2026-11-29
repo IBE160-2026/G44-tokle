@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}{{ view.title }}{% endblock %}
+{% block nav_scans_current %} aria-current="true"{% endblock %}
+{% block content %}
+    {% set h = view.header %}
+    {% include "scan_head.html" %}
+
+    {% if view.start %}
+    {# A finished Scan with no Copy Test (FR-18; Edvard, 2026-11-28): the button is here and nowhere else, and the
+       app never starts a Copy Test by itself. Every word comes finished from services/copytest.py. #}
+    {% set start = view.start %}
+    <section class="card copy-start" aria-labelledby="copy-start-title">
+      <h2 id="copy-start-title">{{ words.CANNOT_TITLE if start.cannot else words.START_TITLE }}</h2>
+      {% if not start.cannot %}<p class="copy-lede">{{ words.START_LEDE }}</p>{% endif %}
+      {% if start.last %}
+      <div class="warning copy-last" role="note">
+        {% include "warning.svg.html" %}
+        <p><span class="visually-hidden">Warning: </span>{{ start.last }}</p>
+      </div>
+      {% endif %}
+      {% if start.cannot %}
+      <p class="empty-note copy-cannot">{{ start.cannot }}</p>
+      {% else %}
+      {% if start.estimate %}<p class="hint" id="copy-estimate">{{ start.estimate }}</p>{% endif %}
+      {% if start.blocked %}
+      {# Unavailable: drawn outside a form, so a press does nothing with or without JavaScript. It stays
+         focusable and is described by its reason (UX-DR9). #}
+      <div class="info-box" role="note" id="copy-blocked"><p>{{ start.blocked }}</p></div>
+      <div class="form-actions">
+        <button class="btn-primary" id="run-copy-test" type="button" aria-disabled="true" aria-describedby="copy-blocked">{{ words.BUTTON }}</button>
+      </div>
+      {% else %}
+      <form action="{{ url_for('run_copy_test', scan_id=h.scan_id) }}" method="post">
+        <div class="form-actions">
+          <button class="btn-primary" id="run-copy-test" type="submit"{% if start.estimate %} aria-describedby="copy-estimate"{% endif %}>{{ words.BUTTON }}</button>
+        </div>
+      </form>
+      {% endif %}
+      {% endif %}
+    </section>
+    {% else %}
+
+    {# Offline Mode only (Edvard, 2026-11-29): every listed Passer is a made-up Wallet, some of them
+       coin-flippers that passed by luck. `offline` is the value that shows the Offline pill (AD-13). #}
+    {% if offline and view.offline_note %}
+    <div class="info-box" role="note" id="offline-note"><p>{{ view.offline_note }}</p></div>
+    {% endif %}
+
+    {# The Random Group Check (FR-18b, UX-DR36). No Copy p-value in any wording, and no Copy Verdict pill but
+       Not enough data (Edvard, 2026-11-28): the four counts, and one line saying why there is no verdict. #}
+    {% set check = view.check %}
+    <section class="card copy-check" aria-labelledby="copy-check-title">
+      <h2 id="copy-check-title">{{ words.CHECK_TITLE }}</h2>
+      <p class="sub">{{ words.CHECK_SUB }}</p>
+      {% if check.verdict %}
+      <p class="group-verdict">
+        <span class="verdict-pill {{ words.PILL }}"><span><span class="visually-hidden">Copy Verdict: </span>{{ check.verdict }}</span></span>
+      </p>
+      {% endif %}
+      <p class="group-odds copy-line">{{ check.line }}</p>
+      <dl class="group-figures copy-figures">
+        {% for figure in check.figures %}
+        <div><dt>{{ figure.label }}</dt><dd>{{ figure.value }}</dd></div>
+        {% endfor %}
+      </dl>
+      <p class="copy-shared">{{ check.shared }}</p>
+    </section>
+
+    {# The per-Wallet table (FR-18a, UX-DR36): one row per Before-Cut-off Passer, in address order. #}
+    <section class="card" aria-labelledby="copy-table-title">
+      <h2 id="copy-table-title">{{ words.TABLE_TITLE }}</h2>
+      {# Who a Passer is, in the Hold-up page's own line. #}
+      <p class="sub group-who copy-who">Passers: {% for part, italic in words.WHO_PASSERS %}{% if italic %}<em>{{ part }}</em>{% else %}{{ part }}{% endif %}{% endfor %}</p>
+      {% if view.rows %}
+      {# The caption sits outside the scroll box, so it wraps at the card's width on a phone. #}
+      <p class="sub" id="copy-caption">{{ words.CAPTION }}</p>
+      <div class="table-scroll" role="region" aria-labelledby="copy-table-title" tabindex="0">
+        <table class="scan-table watch-table copy-table" aria-describedby="copy-caption">
+          <colgroup span="2"></colgroup>
+          {% for delay in view.delays %}<colgroup span="{{ words.COLUMNS | length }}"></colgroup>
+          {% endfor %}
+          <thead>
+            <tr>
+              <th scope="col" rowspan="2">Wallet</th>
+              <th scope="col" rowspan="2">{{ words.PRICED_HEADER }}</th>
+              {% for delay in view.delays %}
+              <th scope="colgroup" colspan="{{ words.COLUMNS | length }}" class="delay-head">{{ delay.label }}{% if delay.extra %} <span class="info-tag">{{ words.EXTRA }}</span>{% endif %}</th>
+              {% endfor %}
+            </tr>
+            <tr>
+              {% for delay in view.delays %}{% for column in words.COLUMNS %}
+              <th scope="col" class="num{% if loop.first %} delay-first{% endif %}">{{ column }}</th>
+              {% endfor %}{% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in view.rows %}
+            <tr>
+              <td class="wallet-cell">
+                {# The address is the row's one link; its ::after covers the row, so the whole row clicks. #}
+                <a class="row-link" href="{{ url_for('scan_wallet', scan_id=h.scan_id, raw=row.address, **{'from': view.from_page}) }}" aria-label="{{ row.link_label }}">{{ row.short_address }}</a>
+                {% if row.not_fully_read %}
+                <span class="tag-tip">
+                  <button class="info-tag" type="button" aria-describedby="tip-{{ loop.index }}">{{ words.TAG }}</button>
+                  <span class="tooltip" role="tooltip" id="tip-{{ loop.index }}">{{ words.TAG_TIP }}</span>
+                </span>
+                {% endif %}
+              </td>
+              <td>{{ row.priced }}</td>
+              {% for cell in row.cells %}
+              <td class="num mono{% if loop.index0 % (words.COLUMNS | length) == 0 %} delay-first{% endif %}">{% if cell %}{{ cell }}{% else %}<span aria-hidden="true">—</span><span class="visually-hidden">{{ words.NOTHING_PRICED }}</span>{% endif %}</td>
+              {% endfor %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if view.left_out %}
+      <div class="warning copy-left-out" role="note">
+        {% include "warning.svg.html" %}
+        <p><span class="visually-hidden">Warning: </span>{{ view.left_out }}</p>
+      </div>
+      {% endif %}
+      <p class="group-note copy-upper-bound">{{ words.UPPER_BOUND }}</p>
+      <p class="group-note copy-sample-note">{{ words.SAMPLE_NOTE }} {{ words.ORDER_NOTE }} {{ words.VERDICT_NOTE }}</p>
+      {% else %}
+      <p class="empty-note">{{ words.NO_PASSERS | join("") }}</p>
+      {% endif %}
+    </section>
+    <p class="computed-on">{{ view.seed }}</p>
+    {% if view.rows | selectattr("not_fully_read") | list %}<script src="{{ url_for('static', filename='js/tag-tip.js') }}" defer></script>{% endif %}
+    {% endif %}
+{% endblock %}

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from conftest import serving
-from pages import MakePage, assert_no_sideways_scroll
+from pages import MakePage, assert_no_sideways_scroll, point_at
 from playwright.sync_api import Page, expect
 from test_watchlist import Row, hand_scan
 
@@ -46,20 +46,22 @@ def watchlist(make_page: MakePage, tmp_path: Path) -> Iterator[MakePage]:
 
 def test_wcag_1_4_13_the_tooltip_shows_on_hover_stays_on_itself_and_esc_hides_it(watchlist: MakePage) -> None:
     """UX-DR34, WCAG 1.4.13, EXPERIENCE.md *Wallet not fully read*: pointing at the tag shows the sentence; moving onto the
-    tooltip keeps it; Esc hides it without moving the pointer; leaving and coming back shows it again."""
+    tooltip keeps it; Esc hides it without moving the pointer; leaving and coming back shows it again. The pointer
+    is moved by `point_at`, straight down from the tag over the gap onto the tooltip, with nothing scrolled on
+    the way: the driver's own `hover` made this test pass or fail by timing."""
     page = watchlist()
     tag = page.locator(".info-tag")
     tip = page.get_by_role("tooltip")
     expect(tip).to_be_hidden()
-    tag.hover()
+    line = point_at(page, tag)
     expect(tip).to_be_visible()
     expect(tip).to_have_text(NOT_FULLY_READ_TIP)
-    tip.hover()
+    point_at(page, tip, x=line, scroll=False)  # asserts the tooltip, not the row's link, is under the pointer
     expect(tip).to_be_visible()
     page.keyboard.press("Escape")
     expect(tip).to_be_hidden()
     page.mouse.move(0, 0)
-    tag.hover()
+    point_at(page, tag)
     expect(tip).to_be_visible()
 
 
@@ -97,7 +99,7 @@ def test_ux_dr34_a_tap_opens_the_tooltip_on_a_touch_screen(watchlist: MakePage) 
 def test_ad18_without_javascript_the_tooltip_still_works_by_css(watchlist: MakePage) -> None:
     """AD-18: without tag-tip.js the sentence still shows on hover and is the tag's description."""
     page = watchlist(java_script_enabled=False)
-    page.locator(".info-tag").hover()
+    point_at(page, page.locator(".info-tag"))
     expect(page.get_by_role("tooltip")).to_be_visible()
     expect(page.locator(".info-tag")).to_have_accessible_description(NOT_FULLY_READ_TIP)
 

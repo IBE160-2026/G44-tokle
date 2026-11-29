@@ -24,7 +24,8 @@ from liquidoracle.data.real_sample import CUTOFF as SAMPLE_CUTOFF
 from liquidoracle.data.store import COPY_TEST, Job, JobStatus, Scan, ScanStep, Store
 from liquidoracle.data.window import cutoff_day
 from liquidoracle.records import Verdict
-from liquidoracle.services.jobs import FINISHED, Jobs
+from liquidoracle.services.jobs import FINISHED as JOB_ENDED
+from liquidoracle.services.jobs import Jobs
 from liquidoracle.services.scan import DEFAULT_SIZE, MARKET_COUNT, SHORTLIST_FACTOR
 from liquidoracle.services.watchlist import watchlist_label
 
@@ -43,6 +44,13 @@ OFFLINE_INFO = (
 WHOLE_SAMPLE = "Whole Sample Dataset"
 PAGE_TITLE = "Scans · LiquidOracle"  # UX-DR8
 RUNNING_INFO = ("A Scan is running (", "). You can start a new one when it finishes.")  # EXPERIENCE.md
+# The same box while a Copy Test job is the queued or running work (Story 6.4)
+COPY_RUNNING_INFO = ("A Copy Test is running (", "). You can start a new Scan when it finishes.")
+# The Scan list's status of a finished Scan (EXPERIENCE.md *Scan list*, Story 6.4). Each starts with "Finished",
+# which the container CI step reads.
+FINISHED = "Finished"
+NO_COPY_TEST = f"{FINISHED} · no Copy Test"
+COPY_TEST_STATE = f"{FINISHED} · Copy Test "  # before `copy_job_state`: "Finished · Copy Test running"
 RUNNING_TITLE = "Scan · LiquidOracle"  # after "84/200 · " while a Scan runs (EXPERIENCE.md)
 
 # The rough time estimate (UX-DR30): the requests a Scan plans today, at the set pace (Edvard, 2026-11-26).
@@ -171,6 +179,30 @@ class ScansPage:
         """Resume a stopped or interrupted Scan (AD-5), offline too; False when it cannot."""
         return self._jobs is not None and self._jobs.resume_scan(scan_id) is not None
 
+    def start_copy_test(self, scan_id: int) -> bool:
+        """Queue the Copy Test of a finished Scan that has none (FR-18, AD-5; Story 6.4), offline too. False
+        when nothing was queued: no such Scan, it may not have one (`Jobs.start_copy_test`), or a Scan or Copy
+        Test is already queued or running, so a second press starts nothing new."""
+        return self._jobs is not None and self._jobs.start_copy_test(scan_id) is not None
+
+    def copy_estimate(self, size: int) -> str | None:
+        """What "Run Copy Test" starts for a Scan of `size` Wallets (Story 6.4): about how many price requests
+        at most, and roughly how long at the set pace. None in Offline Mode, where nothing is requested. It
+        rests on the form's own assumption of `COPY_REQUESTS` per Wallet; a run after a stopped one makes
+        fewer, since stored prices are kept."""
+        if self._sample_size is not None:
+            return None
+        requests = size * COPY_REQUESTS
+        unit = "request" if self._rate == 1 else "requests"
+        return (
+            f"It makes up to about {phrases.count(requests)} price requests to Polymarket (prices already stored "
+            f"are not asked for again): {phrases.rough_time(requests / self._rate)} at {self._rate:g} {unit} per second."
+        )
+
+    def open_scan(self) -> Scan | None:
+        """The Scan whose Scan or Copy Test job is queued or running, if any: one at a time (AD-5)."""
+        return next((scan for scan in self._store.scans() if _open(scan)), None)
+
     def estimate(self, size: str) -> str | None:
         """The rough time estimate for this many Wallets, or None when the number is not allowed or offline."""
         number, error = _check_size(size.strip())
@@ -248,22 +280,49 @@ class ScansPage:
 
 
 def status_text(scan: Scan) -> str:
-    """The Scan list's status column (UX-DR31, EXPERIENCE.md *Scan stopped*)."""
+    """The Scan list's status column (UX-DR31, EXPERIENCE.md *Scan stopped*, *Scan list*). A finished Scan's
+    status says whether it has a Copy Test, and what became of a Copy Test job for it (Story 6.4)."""
     job = scan.job
     if scan.step is ScanStep.DONE:
-        return "Finished"
+        if scan.copied:
+            return FINISHED
+        state = copy_job_state(scan)
+        return NO_COPY_TEST if state is None else COPY_TEST_STATE + state
     if scan.data_rebuilt:
         return "Data rebuilt, cannot resume"
     if job is None or job.status is JobStatus.QUEUED:
         return "Waiting to start"
     if job.status is JobStatus.RUNNING:
         return f"Running: {job.message}"
-    at = f" at {phrases.of_total(job.done, job.total)}" if job.total > 0 else ""
     if job.status is JobStatus.INTERRUPTED:
-        return f"Interrupted{at}"
+        return f"Interrupted{_at(job)}"
     if job.status is JobStatus.STOPPED:
-        return f"Stopped{at}: {FINISHED[JobStatus.STOPPED]}"
+        return f"Stopped{_at(job)}: {JOB_ENDED[JobStatus.STOPPED]}"
     return "Failed"  # failed, or a job marked done on a Scan that never finished
+
+
+def copy_job_state(scan: Scan) -> str | None:
+    """What became of the last Copy Test job of a finished Scan that still has no Copy Test, in the words after
+    "Copy Test": "waiting to start", "running", "stopped at 1,200 of 18,000: Polymarket did not answer",
+    "interrupted at 1,200 of 18,000", "failed". None when its latest job is not a Copy Test job, or is one that
+    ended without a Copy Test and without an error."""
+    job = scan.job
+    if job is None or job.kind != COPY_TEST:
+        return None
+    if job.status is JobStatus.QUEUED:
+        return "waiting to start"
+    if job.status is JobStatus.RUNNING:
+        return "running"
+    if job.status is JobStatus.STOPPED:
+        return f"stopped{_at(job)}: {JOB_ENDED[JobStatus.STOPPED]}"
+    if job.status is JobStatus.INTERRUPTED:
+        return f"interrupted{_at(job)}"
+    return "failed" if job.status is JobStatus.FAILED else None
+
+
+def _at(job: Job) -> str:
+    """How far a job got, when it had a count: " at 84 of 200"."""
+    return f" at {phrases.of_total(job.done, job.total)}" if job.total > 0 else ""
 
 
 def planned_requests(size: int, *, copy: bool = True) -> int:
@@ -288,5 +347,5 @@ def _running(scan_id: int, job: Job) -> RunningScan:
     title = f"{job.done}/{job.total} · {RUNNING_TITLE}" if job.total > 0 else PAGE_TITLE
     return RunningScan(
         scan_id, job.id, job.message, job.done, job.total,
-        RUNNING_INFO, title,
+        COPY_RUNNING_INFO if job.kind == COPY_TEST else RUNNING_INFO, title,
     )
