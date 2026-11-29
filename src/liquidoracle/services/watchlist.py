@@ -28,9 +28,16 @@ EMPTY = ("No Wallet in this Scan was rated ", Verdict.SKILLED.value, ".")  # the
 NOT_FULLY_READ = "Not fully read"  # EXPERIENCE.md *Wallet not fully read*
 NOT_FULLY_READ_TIP = "Polymarket's data for this Wallet could not be read in full; the unread bets are left out."
 ODDS_HEADER = "Odds (with no edge)"
-TAB_WATCHLIST = "Watchlist"  # the Scan tabs (UX-DR33); Epic 6 adds Copy Test
+TAB_WATCHLIST = "Watchlist"  # the Scan tabs (UX-DR33)
 TAB_HOLDUP = "Hold-up Test"
-PAGE_WATCHLIST, PAGE_HOLDUP = "watchlist", "hold_up"  # the pages' names, which the web layer gives its routes
+TAB_COPY = "Copy Test"  # Story 6.4
+# the pages' names, which the web layer gives its routes
+PAGE_WATCHLIST, PAGE_HOLDUP, PAGE_COPY = "watchlist", "hold_up", "copy_test"
+# UX-DR37: the Scan pages a Verdict can be opened from, by the name its link carries (`?from=…`), each with the
+# words of its back link. A Verdict opened with no name, or one not listed, goes back to the Watchlist.
+FROM_COPY = "copy-test"
+_BACK = {PAGE_WATCHLIST: TAB_WATCHLIST, PAGE_COPY: TAB_COPY}
+_ORIGINS = {FROM_COPY: PAGE_COPY}
 SUMMARY_LABELS = ("Wallets scanned", f"Rated {Verdict.SKILLED.value}", "Scan run")  # DESIGN.md Scan header
 PARTIAL = "not used: partial"  # AD-9, EXPERIENCE.md *Market not used*
 # AD-21, FR-16: the population tested, filled with the Scan's own numbers
@@ -50,7 +57,7 @@ class ScanTab:
     """One Scan tab (UX-DR33): a plain link to one of the Scan's pages."""
 
     label: str
-    page: str  # PAGE_WATCHLIST or PAGE_HOLDUP
+    page: str  # PAGE_WATCHLIST, PAGE_HOLDUP or PAGE_COPY
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,7 +74,8 @@ class ScanHeader:
     partial_title: str  # "3 Markets not used: partial"; "" when every Market was used
     partial: tuple[PartialMarket, ...]
     eyebrow: str = EYEBROW
-    # Watchlist, then Hold-up Test when the Scan has its stored Hold-up result (none before Story 5.1)
+    # Watchlist, then Hold-up Test when the Scan has its stored Hold-up result (none before Story 5.1), then
+    # Copy Test, always: a Scan without one has its "Run Copy Test" button there (Story 6.4)
     tabs: tuple[ScanTab, ...] = ()
 
 
@@ -100,6 +108,7 @@ class ScanVerdict:
 
     page: WalletPage
     back: str  # "Back to Watchlist (Cut-off Date 1 July 2025)"; the template adds the arrow
+    back_page: str  # the page the link returns to: PAGE_WATCHLIST or PAGE_COPY
     tag: tuple[str, str] | None  # ("Not fully read", its tooltip) when the Watchlist row is flagged (Story 4.5 review)
 
 
@@ -125,9 +134,11 @@ class Watchlists:
             rows=tuple(_row(r) for r in skilled),
         )
 
-    def verdict(self, scan_id: int, address: str) -> ScanVerdict | None:
+    def verdict(self, scan_id: int, address: str, *, origin: str | None = None) -> ScanVerdict | None:
         """The Verdict page of a Wallet of a finished Scan: its `scan_whole` result recomputed from the frozen
-        snapshots (AD-19, AD-22). None when the Scan, the Wallet's result or a frozen snapshot is missing."""
+        snapshots (AD-19, AD-22). None when the Scan, the Wallet's result or a frozen snapshot is missing.
+        `origin` is the name the opening link carried (`FROM_COPY` from the Copy Test table): it only picks
+        the back link (UX-DR37)."""
         scan = finished_scan(self._store, scan_id)
         if scan is None:
             return None
@@ -146,7 +157,10 @@ class Watchlists:
         cutoff = phrases.long_date(cutoff_day(scan.cutoff))
         # The row's flag also holds what the parts cannot show: a part Polymarket refused (Edvard, 2026-11-26).
         tag = (NOT_FULLY_READ, NOT_FULLY_READ_TIP) if found.not_fully_read else None
-        return ScanVerdict(verdict_page(address, stored), f"Back to Watchlist (Cut-off Date {cutoff})", tag)
+        back_page = _ORIGINS.get(origin or "", PAGE_WATCHLIST)
+        return ScanVerdict(
+            verdict_page(address, stored), f"Back to {_BACK[back_page]} (Cut-off Date {cutoff})", back_page, tag
+        )
 
 
 def finished_scan(store: Store, scan_id: int) -> Scan | None:
@@ -162,7 +176,8 @@ def whole_results(store: Store, scan_id: int) -> list[ScanResult]:
 
 def scan_header(store: Store, scan: Scan, whole: list[ScanResult]) -> ScanHeader:
     """The header every page of a finished Scan shows (UX-DR33, AD-21), with the tabs the Scan has: the
-    Hold-up Test tab only when its two group results are stored (Story 5.2)."""
+    Hold-up Test tab only when its two group results are stored (Story 5.2), the Copy Test tab always
+    (Story 6.4)."""
     day = cutoff_day(scan.cutoff)
     cutoff = phrases.long_date(day)
     run = phrases.run_date(scan.as_of)
@@ -177,6 +192,7 @@ def scan_header(store: Store, scan: Scan, whole: list[ScanResult]) -> ScanHeader
     tabs = [ScanTab(TAB_WATCHLIST, PAGE_WATCHLIST)]
     if len(store.group_results(scan.scan_id)) == len(HOLDUP_GROUPS):
         tabs.append(ScanTab(TAB_HOLDUP, PAGE_HOLDUP))
+    tabs.append(ScanTab(TAB_COPY, PAGE_COPY))
     return ScanHeader(
         scan_id=scan.scan_id,
         cutoff=cutoff,

@@ -23,7 +23,7 @@
     </div>
 
     {# The Scan tabs: plain links, not an ARIA tab list. A tab's page name is its route's name, so the page
-       being shown marks itself. Epic 6 adds Copy Test. #}
+       being shown marks itself. #}
     <nav class="scan-tabs" aria-label="Scan">
       {% for tab in h.tabs %}<a href="{{ url_for(tab.page, scan_id=h.scan_id) }}"{% if tab.page == request.endpoint %} aria-current="page"{% endif %}>{{ tab.label }}</a>
       {% endfor %}

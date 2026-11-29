@@ -134,12 +134,12 @@ def test_ux_dr10_nine_digit_amounts_stay_whole_and_inside_their_card(holdup: Mak
 
 
 def test_ux_dr33_the_scan_tabs_are_links_walked_by_keyboard(holdup: MakePage) -> None:
-    """UX-DR33, UX-DR13: the tabs are two links in a navigation region named "Scan"; the page being shown is the
-    current one; Tab reaches them in order with a visible focus ring, and Enter on *Watchlist* opens that page, where
-    *Watchlist* is the current one and the same Scan header stands."""
+    """UX-DR33, UX-DR13: the tabs are three links in a navigation region named "Scan" (*Copy Test* since Story 6.4);
+    the page being shown is the current one; Tab reaches them in order, each one stop, with a visible focus ring, and
+    Enter on *Watchlist* opens that page, where *Watchlist* is the current one and the same Scan header stands."""
     page = holdup()
     nav = page.get_by_role("navigation", name="Scan")
-    expect(nav.get_by_role("link")).to_have_text(["Watchlist", "Hold-up Test"])
+    expect(nav.get_by_role("link")).to_have_text(["Watchlist", "Hold-up Test", "Copy Test"])
     expect(nav.locator('[aria-current="page"]')).to_have_text("Hold-up Test")
     expect(page.get_by_role("tab")).to_have_count(0)
     title = page.locator("h1").inner_text()
@@ -148,6 +148,9 @@ def test_ux_dr33_the_scan_tabs_are_links_walked_by_keyboard(holdup: MakePage) ->
     current = nav.get_by_role("link", name="Hold-up Test")
     expect(current).to_be_focused()
     assert current.evaluate("e => e.matches(':focus-visible') && getComputedStyle(e).outlineStyle !== 'none'")
+    page.keyboard.press("Tab")
+    expect(nav.get_by_role("link", name="Copy Test")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
     page.keyboard.press("Shift+Tab")
     page.keyboard.press("Enter")
     expect(page).to_have_url(re.compile(r"/scans/\d+/watchlist$"))

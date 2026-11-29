@@ -604,6 +604,26 @@ h1.checking { font-size: 28px; line-height: 1.25; }
 .figure-rule { font-weight: 400; }
 .group-note { margin: var(--space-5) 0 0; font-size: 15px; color: var(--ink-muted); }
 
+/* Copy Test page (FR-18, UX-DR36; Story 6.4): the Random Group Check card, the per-Wallet table, and the card
+   with the "Run Copy Test" button for a Scan that has no Copy Test. */
+.copy-line, .copy-lede { max-width: 46rem; }
+.copy-figures { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr)); }  /* three in a row where there is room */
+.copy-shared { margin: 0; padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.copy-table .delay-head, .copy-table .delay-first { border-left: 1px solid var(--border); }  /* the three numbers of one Copy Delay read as a group */
+.copy-table .delay-head .info-tag { margin-left: var(--space-2); }
+/* Eleven columns fit a desktop card: the nine number headers break into two lines ("Follower / Return"), and
+   the "Not fully read" tag stands under the address with a narrower tooltip, so the Wallet column stays slim. */
+.copy-table thead tr + tr th { white-space: normal; min-width: 4.75rem; vertical-align: bottom; }
+.copy-table:has(.tag-tip) .wallet-cell { min-width: 13.5rem; }
+.copy-table .tag-tip { display: block; margin: var(--space-1) 0 0; }
+.copy-table .tooltip { width: 12rem; }
+.copy-left-out { margin-top: var(--space-4); }
+.copy-upper-bound { margin-top: var(--space-4); }
+.copy-sample-note { margin-top: var(--space-2); }
+.copy-lede { margin: var(--space-2) 0 0; }
+.card .copy-who { margin-bottom: var(--space-1); min-height: 0; }  /* one line over the caption, not the Hold-up cards' two */
+.copy-start .warning, .copy-start .info-box, .copy-start .hint, .copy-cannot { margin-top: var(--space-4); }
+
 /* Phone sizes and the smallest screens (UX-DR10, DESIGN.md Smaller screens; Story 3.4). The chart's own
    639 and 399 px rules sit with the chart above. */
 @media (max-width: 639px) {

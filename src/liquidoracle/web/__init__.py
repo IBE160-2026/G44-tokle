@@ -10,6 +10,8 @@ from dataclasses import asdict
 
 from flask import Flask, Response, abort, jsonify, redirect, render_template, request, url_for
 
+from liquidoracle.services import copytest as copytest_module
+from liquidoracle.services.copytest import CopyTests
 from liquidoracle.services.holdup import HoldUps
 from liquidoracle.services.lookup import (
     ADDRESS,
@@ -46,6 +48,9 @@ def create_app(settings: Settings, lookup: Lookup, scans: ScansPage | None = Non
 
     def watchlists() -> Watchlists:
         return Watchlists(lookup.store)  # read-only and stateless: one per request is enough
+
+    def copy_tests() -> CopyTests:
+        return CopyTests(lookup.store, scans_page())  # the Scans page's service holds the job queue in every mode
 
     def scans_html(view: ScansView, status: int = 200) -> tuple[str, int]:
         return render_template(
@@ -163,18 +168,38 @@ def create_app(settings: Settings, lookup: Lookup, scans: ScansPage | None = Non
             return not_found()
         return render_template("holdup.html", view=view)
 
+    @app.get("/scans/<int:scan_id>/copy-test")
+    def copy_test(scan_id: int) -> str | tuple[str, int]:
+        """A finished Scan's Copy Test (FR-18, UX-DR36): what the Scan stored, or the "Run Copy Test" button for a
+        Scan that has none. An unknown or unfinished Scan is *Page not found*."""
+        view = copy_tests().view(scan_id)
+        if view is None:
+            return not_found()
+        return render_template("copytest.html", view=view, words=copytest_module)
+
+    @app.post("/scans/<int:scan_id>/copy-test")
+    def run_copy_test(scan_id: int) -> Response:
+        """The "Run Copy Test" button (FR-18, AD-5): queue the Copy Test, then the Scans page, where the progress
+        is. A press that may start nothing (a second press, another job open, no such Scan) changes nothing."""
+        copy_tests().start(scan_id)
+        return redirect(url_for("scan_list"), code=303)
+
     @app.get("/scans/<int:scan_id>/wallet/<path:raw>")
     def scan_wallet(scan_id: int, raw: str) -> str | Response | tuple[str, int]:
-        """A Verdict page opened from a Scan: that Scan's `scan_whole` result, with a back link (UX-DR37, AD-22)."""
+        """A Verdict page opened from a Scan: that Scan's `scan_whole` result, with a back link to the page it
+        was opened from, which `?from=` names (UX-DR37, AD-22)."""
         if not ADDRESS.fullmatch(raw):
             return not_found()
+        origin = request.args.get("from")
         if raw != raw.lower():
-            return redirect(url_for("scan_wallet", scan_id=scan_id, raw=raw.lower()), code=301)
-        found = watchlists().verdict(scan_id, raw)
+            kept = {} if origin is None else {"from": origin}
+            return redirect(url_for("scan_wallet", scan_id=scan_id, raw=raw.lower(), **kept), code=301)
+        found = watchlists().verdict(scan_id, raw, origin=origin)
         if found is None:
             return not_found()
         return render_template(
-            "verdict.html", page=found.page, back=found.back, back_url=url_for("watchlist", scan_id=scan_id), tag=found.tag
+            "verdict.html", page=found.page, back=found.back, back_url=url_for(found.back_page, scan_id=scan_id),
+            tag=found.tag,
         )
 
     @app.errorhandler(403)

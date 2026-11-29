@@ -404,8 +404,8 @@ class FollowerResult:
 class CopyResult:
     """One priced Wallet's Copy Test result in a Scan (FR-18a, AD-22).
 
-    `after_positions` is M, the tested Positions of its after part; `sampled` is N, its Copy Sample
-    ("priced N of M"). `not_fully_read`: its before or after part was not fully read (AD-9).
+    `after_positions` is M of the page's "priced N of M", the tested Positions of its after part; `sampled`
+    is its Copy Sample. The page's N is the sampled Positions priced at the Main Copy Delay. `not_fully_read`: its before or after part was not fully read (AD-9).
     `delays` holds one `FollowerResult` per Copy Delay, shortest first.
     """
 

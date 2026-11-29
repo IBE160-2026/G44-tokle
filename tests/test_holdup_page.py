@@ -229,7 +229,7 @@ def test_ux_dr35_the_pill_follows_the_verdict(store: Store, path: Path, verdict:
 
 
 def test_ux_dr35_the_holdup_page(store: Store, path: Path) -> None:
-    """UX-DR33, UX-DR35, UX-DR8, AD-18: the tab title, the shared Scan header, the two tabs as links in a navigation
+    """UX-DR33, UX-DR35, UX-DR8, AD-18: the tab title, the shared Scan header, the three tabs as links in a navigation
     region named "Scan" with this page marked, the warning (read with "Warning:" first) above the two cards, each
     card a labelled section with its figures as a description list, the note and the Seed under them, and no script
     but the theme's."""
@@ -240,6 +240,7 @@ def test_ux_dr35_the_holdup_page(store: Store, path: Path) -> None:
     nav = re.search(r'<nav class="scan-tabs" aria-label="Scan">(.*?)</nav>', html, re.S)
     assert nav and re.findall(r'<a href="([^"]+)"( aria-current="page")?>([^<]+)</a>', nav.group(1)) == [
         (f"/scans/{scan_id}/watchlist", "", "Watchlist"), (f"/scans/{scan_id}/hold-up", ' aria-current="page"', "Hold-up Test"),
+        (f"/scans/{scan_id}/copy-test", "", "Copy Test"),
     ]
     assert 'role="tablist"' not in html and 'role="tab"' not in html
     assert re.search(r'<a href="/scans" aria-current="true">Scan wallets</a>', html)
@@ -263,14 +264,15 @@ def test_ux_dr35_the_holdup_page(store: Store, path: Path) -> None:
 
 
 def test_ux_dr33_the_watchlist_gets_the_holdup_tab(store: Store, path: Path) -> None:
-    """UX-DR33: the Watchlist of a Scan with a stored Hold-up result has both tabs with *Watchlist* marked, and the
-    header on the two pages is the same."""
+    """UX-DR33: the Watchlist of a Scan with a stored Hold-up result has the Hold-up Test tab, and the Copy Test tab
+    every finished Scan has (Story 6.4), with *Watchlist* marked; the header on the two pages is the same."""
     scan_id = held_up_scan(path)
     web = web_over(store)
     watch = web.get(f"/scans/{scan_id}/watchlist").get_data(as_text=True)
     nav = re.search(r'<nav class="scan-tabs" aria-label="Scan">(.*?)</nav>', watch, re.S)
     assert nav and re.findall(r'<a href="([^"]+)"( aria-current="page")?>([^<]+)</a>', nav.group(1)) == [
         (f"/scans/{scan_id}/watchlist", ' aria-current="page"', "Watchlist"), (f"/scans/{scan_id}/hold-up", "", "Hold-up Test"),
+        (f"/scans/{scan_id}/copy-test", "", "Copy Test"),
     ]
     head = re.compile(r'<div class="scan-head">.*?</dl>\s*</div>', re.S)
     assert head.search(watch).group(0) == head.search(hold_up(web, scan_id)).group(0)
@@ -417,7 +419,8 @@ def test_fr17_passers_that_all_stopped_betting_are_not_an_empty_group(store: Sto
 
 def test_fr17_a_scan_from_before_the_holdup_test_has_no_tab_and_no_page(store: Store, path: Path) -> None:
     """FR-17, UX-DR33 (matrix "Older Scan"): a finished Scan with no stored Hold-up rows shows its Watchlist with
-    one tab and no link to a Hold-up page, and that address is *Page not found*. One row alone is no result either."""
+    no Hold-up Test tab and no link to a Hold-up page (the Copy Test tab is on every finished Scan, Story 6.4), and
+    that address is *Page not found*. One row alone is no result either."""
     older = hand_scan(path, [Row(wallet(1))])
     half = hand_scan(path, [Row(wallet(2))])
     hand_groups(path, half, passers())
@@ -427,7 +430,7 @@ def test_fr17_a_scan_from_before_the_holdup_test_has_no_tab_and_no_page(store: S
         assert watch.status_code == 200
         html = watch.get_data(as_text=True)
         nav = re.search(r'<nav class="scan-tabs" aria-label="Scan">(.*?)</nav>', html, re.S)
-        assert nav and re.findall(r"<a [^>]*>([^<]+)</a>", nav.group(1)) == ["Watchlist"]
+        assert nav and re.findall(r"<a [^>]*>([^<]+)</a>", nav.group(1)) == ["Watchlist", "Copy Test"]
         assert "hold-up" not in html
         assert HoldUps(store).view(scan_id) is None
         reply = web.get(f"/scans/{scan_id}/hold-up")
