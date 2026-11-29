@@ -216,6 +216,7 @@ def test_fr18_the_button_starts_the_copy_test_and_is_then_unavailable(copy_test:
     the Scans page: a Copy Test is running, and the Scan's row says it is waiting. Back on the tab the button is
     still there and focusable but marked unavailable and described by why; pressing it goes nowhere."""
     page = copy_test("none", java_script_enabled=script)
+    tab = page.url
     expect(page.get_by_role("heading", level=2)).to_have_text([words.START_TITLE])
     button = page.get_by_role("button", name="Run Copy Test")
     expect(button).to_be_enabled()
@@ -227,8 +228,7 @@ def test_fr18_the_button_starts_the_copy_test_and_is_then_unavailable(copy_test:
     expect(page).to_have_url(re.compile(r"/scans$"))
     expect(page.locator("#running-info")).to_contain_text("A Copy Test is running (")
     expect(page.locator("td.scan-status").first).to_have_text("Finished · Copy Test waiting to start")
-    page.go_back()
-    page.reload()
+    page.goto(tab)  # by its address: going Back raced the Scans page's loading on CI (Ubuntu, 29 November 2026)
     button = page.get_by_role("button", name="Run Copy Test")
     expect(button).to_have_attribute("aria-disabled", "true")
     expect(button).to_have_accessible_description("This Scan's Copy Test is waiting to start. The Scans page shows how far it got.")
@@ -249,9 +249,11 @@ def test_ux_dr12_forced_colours_keep_the_pill_the_warning_and_the_unavailable_bu
     assert style(small, ".copy-left-out", "border-left-style") == "solid"
     assert style(small, ".copy-table td.delay-first", "border-left-style") == "solid"
     start = copy_test("none", forced_colors="active")
+    tab = start.url
     start.get_by_role("button", name="Run Copy Test").click()
-    start.go_back()
-    start.reload()
+    expect(start).to_have_url(re.compile(r"/scans$"))  # the press has landed, and the job is queued, before the tab is opened again
+    expect(start.locator("#running-info")).to_be_visible()
+    start.goto(tab)
     button = start.locator("#run-copy-test")
     expect(button).to_have_attribute("aria-disabled", "true")
     assert button.evaluate("e => getComputedStyle(e).opacity") == "1"

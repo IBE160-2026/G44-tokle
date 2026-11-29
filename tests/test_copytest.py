@@ -890,7 +890,10 @@ def test_ad22_copy_results_are_stored_with_the_step_that_finishes_the_scan(tmp_p
     path = tmp_path / "live.db"
     Store(path).close()
     scan_id, empty, blocked = (hand_scan(path, [], step="ranked") for _ in range(3))
-    db = Store(path)
+    # A clock the test holds still: `copied_at` is compared with it below, and with the real clock a second could
+    # pass between the write and the read (it did once on CI, Windows, 28 November 2026).
+    stored_at = 1_790_000_123
+    db = Store(path, clock=lambda: float(stored_at))
     try:
         groups = [counts(3, 1), counts(4, 2, holdup.COMPARISON)]
         twice = replace(a_copy(1), delays=(FollowerResult(60, 1, 0, 0.0, 1.0, 0.0),) * 2)
@@ -912,7 +915,7 @@ def test_ad22_copy_results_are_stored_with_the_step_that_finishes_the_scan(tmp_p
         assert db.copy_check(blocked) is None
 
         db.finish_scan(scan_id, groups, a_test(a_copy(2, unread=True), a_copy(1)))
-        assert db.scan(scan_id).step is ScanStep.DONE and db.scan(scan_id).copied_at == db.now()
+        assert db.scan(scan_id).step is ScanStep.DONE and db.scan(scan_id).copied_at == stored_at
         assert db.copy_results(scan_id) == (a_copy(1), a_copy(2, unread=True))
         assert db.copy_check(scan_id) == A_CHECK
         assert db._connection().execute("SELECT cutoff, seed FROM copy_check WHERE scan_id = ?", (scan_id,)).fetchall() == [
