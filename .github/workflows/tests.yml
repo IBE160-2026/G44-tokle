@@ -156,8 +156,10 @@ jobs:
           [ "$user" = "app" ] || { echo "Expected the app to run as 'app', not as '$user'."; exit 1; }
           echo "/app holds only the allowed files, no planted file, no test-only package; the app runs as 'app'."
 
-      # FR-16, FR-17 in the container. The Scan reads the Sample Dataset's files in the image, which no page
+      # FR-16, FR-17, FR-18 in the container. The Scan reads the Sample Dataset's files in the image, which no page
       # above does. The POST that is let through also shows that the refused one below is refused for its Origin.
+      # A finished Scan's status starts with "Finished" whether or not it has its Copy Test (Story 6.4); this one
+      # must have it, so its Copy Test tab shows the check's card and not the "Run Copy Test" button.
       - name: "An offline Scan in the container, and no POST from another site"
         shell: bash
         run: |
@@ -172,13 +174,15 @@ jobs:
             sleep 2
           done
           grep -q "Finished" scans.html || { echo "The Scan did not finish within 5 minutes."; cat server.log; exit 1; }
-          for page in watchlist hold-up; do
+          for page in watchlist hold-up copy-test; do
             curl -sf "http://127.0.0.1:8044/scans/1/$page" > "$page.html" || { echo "The Scan's $page page did not open."; cat server.log; exit 1; }
           done
+          grep -q "Random Group Check" copy-test.html || { echo "The Scan finished without a Copy Test: its Copy Test page has no Random Group Check."; cat server.log; exit 1; }
+          if grep -q "no Copy Test" scans.html; then echo "The Scans page says the Scan has no Copy Test."; cat server.log; exit 1; fi
           # A Scan also finishes on half a Sample Dataset, so its size is checked: the 1,000 coin-flippers and more.
           wallets=$(grep -o "Scan of [0-9,]* Wallets" watchlist.html | head -1 | tr -dc "0-9")
           [ "${wallets:-0}" -ge 1000 ] || { echo "Expected a Scan of more than 1,000 Wallets, but its Watchlist says '${wallets:-nothing}'."; cat server.log; exit 1; }
-          echo "The foreign POST got 403; the Scan of $wallets Wallets finished, and its Watchlist and Hold-up Test open."
+          echo "The foreign POST got 403; the Scan of $wallets Wallets finished, and its Watchlist, Hold-up Test and Copy Test open."
 
       - name: "README: a flag after run, and another port"
         shell: bash
