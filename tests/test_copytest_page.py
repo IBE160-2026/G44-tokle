@@ -636,8 +636,10 @@ def test_ad23_a_post_from_another_site_starts_nothing(store: Store, path: Path) 
 
 def test_fr18_the_offline_scans_copy_test_page(offline_scan: tuple[Store, int, dict[str, holdup.Member]]) -> None:  # noqa: F811
     """FR-18, FR-13, AD-22 (matrix "Offline Scan"; acceptance: the offline Scan run by the worker): the page of the
-    offline Scan of the Sample Wallets shows *Not enough data* with "Only 1 possible group; at least 1,000 are
-    needed.", a Pool of 2 with both Passers in it, and "0 of the Passers' 300 Markets are shared …". The table's
+    offline Scan of the Sample Wallets shows *Not enough data* with "Only 15 possible groups; at least 1,000 are
+    needed.", a Copy Pool of 6 with 2 Passers in it (Story 6.5: the four priced real Wallets are in the Pool, and
+    one of them, 0x29306d, with exactly the 10 priced bets it needs), and "0 of the Passers' 300 Markets are
+    shared …". The table is as before the real Wallets had prices, because it lists Passers only. The table's
     rows are exactly the Wallets the Copy phase treats as Passers, in address order, also those with nothing priced,
     and the forecaster's and the speed trader's rows are their stored Copy rows in the page's phrases. In Offline
     Mode the page says every listed Passer is a made-up Wallet, which the rows bear out."""
@@ -645,8 +647,8 @@ def test_fr18_the_offline_scans_copy_test_page(offline_scan: tuple[Store, int, d
     web, _, tests = pages_over(db, offline=True)
     view = tests.view(scan_id)
     assert view is not None and view.start is None and view.check is not None
-    assert (view.check.verdict, view.check.line) == ("Not enough data", "Only 1 possible group; at least 1,000 are needed.")
-    assert [f.value for f in view.check.figures] == ["2", "2", "0"]
+    assert (view.check.verdict, view.check.line) == ("Not enough data", "Only 15 possible groups; at least 1,000 are needed.")
+    assert [f.value for f in view.check.figures] == ["6", "2", "0"]
     assert view.check.shared == "0 of the Passers' 300 Markets are shared by two or more Passers."
     passers = sorted(w for w, m in members.items() if holdup.group_of(m.verdict_before) == holdup.PASSERS)
     assert [row.address for row in view.rows] == passers
@@ -665,7 +667,7 @@ def test_fr18_the_offline_scans_copy_test_page(offline_scan: tuple[Store, int, d
     # one of them lucky (number 87), so 5 Passers; the full offline Scan has 10 (`OFFLINE_PASSER_SIZES`).
     assert len(view.rows) == 5 and {address(name) for name in ("sharp-trader", *BUILT_TO_HOLD_UP)} < set(shown)
     steady = shown[address("steady-sharp")]
-    assert (steady.priced, steady.cells) == ("priced 0 of 100", ("",) * 9)  # 100 sampled, none with a stored price yet
+    assert (steady.priced, steady.cells) == ("priced 0 of 100", ("",) * 9)  # 100 sampled; it has no price path (FR-13)
     nothing_after = [row for row in view.rows if row.priced == "priced 0 of 0"]
     assert shown[address("sharp-trader")] in nothing_after and len(nothing_after) == 2  # and the lucky coin-flipper
     assert all(row.cells == ("",) * 9 for row in nothing_after)
@@ -676,7 +678,10 @@ def test_fr18_the_offline_scans_copy_test_page(offline_scan: tuple[Store, int, d
     assert len(shown) > len({address(name) for name in ("sharp-trader", *BUILT_TO_HOLD_UP)})  # "some are coin-flippers"
     html = get(web, scan_id)
     assert page.OFFLINE_NOTE in html and len(body_rows(html)) == len(passers)
-    assert "Only 1 possible group; at least 1,000 are needed." in text(section(html, "copy-check-title"))
+    assert "Only 15 possible groups; at least 1,000 are needed." in text(section(html, "copy-check-title"))
+    # The four real Wallets with prices are in the Pool and in no row: the left-out line counts the rows' bets only.
+    pool = {r.wallet for r in stored.values() if core.in_pool(r)}
+    assert len(pool & real) == 4 and len(pool) == 6 and not pool & real & set(shown)
     for words in NEVER:
         assert words not in text(html), words
 

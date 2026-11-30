@@ -2,7 +2,7 @@
 title: "PRD: LiquidOracle"
 status: final
 created: 2026-10-12
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # PRD: LiquidOracle
@@ -16,9 +16,9 @@ Three companion files hold what is not a requirement:
 - `addendum.md`: technology and Polymarket data-source details.
 - `.memlog.md`: the running audit trail of the BMAD workflow.
 
-**What is built and what is not** (status on 29 November 2026; the README holds the final status):
+**What is built and what is not** (status on 30 November 2026; the README holds the final status):
 - **Stage 1** (FR-1 to FR-14) is built.
-- **Stage 2**: the Scan and Watchlist (FR-16) and the Hold-up Test (FR-17) are built, and were also run on a live Scan of real Wallets. Of the Copy Test (FR-18), the follower's numbers (FR-18a) and the price history (FR-18c) are built; the Random Group Check (FR-18b) is built too, but its shared-Markets gate fails, so it gives no Copy Verdict (FR-18b; the README has the numbers); the Copy Test page and its "Run Copy Test" button are built (Story 6.4, 29 November), without the Copy p-value on the page (FR-18b). Not done yet: the real Sample Wallets' prices for the offline Copy Test (Story 6.5) and the Copy Test on real data (Story 6.6, SM-5). That work is going on (Epic 6), and whatever of it is not reached by the code freeze on 1 December is stated in the README (§6.1).
+- **Stage 2**: the Scan and Watchlist (FR-16) and the Hold-up Test (FR-17) are built, and were also run on a live Scan of real Wallets. Of the Copy Test (FR-18), the follower's numbers (FR-18a) and the price history (FR-18c) are built; the Random Group Check (FR-18b) is built too, but its shared-Markets gate fails, so it gives no Copy Verdict (FR-18b; the README has the numbers); the Copy Test page and its "Run Copy Test" button are built (Story 6.4, 29 November), without the Copy p-value on the page (FR-18b); the Sample Dataset holds recorded prices for the four real Wallets the offline Scan prices (Story 6.5, 30 November; FR-12), so the offline Copy Pool is 6 Wallets and the check still says *Not enough data* there. With that the code of stage 2 is built. Not done yet: the Copy Test on real data (Story 6.6, SM-5), which runs the app and adds no code; if it is not made, the README says so (§6.1).
 - **Stage 3 is parked and not built** (Edvard, 2026-11-20; §6.1): FR-15 and FR-19 to FR-24, UJ-5, SM-6 and SM-7. Everything this PRD says about Domains, Mock LLM Mode, the language model, Flags and Explanations belongs to that parked stage, wherever it stands, and is marked "stage 3, parked". The requirements are kept as written, for a later version. Two things of it exist: Edvard's Domain definitions with his 50 hand labels (FR-19; `sample_data/hand_labels/`), and the `ANTHROPIC_API_KEY` setting, which the app loads and nothing uses.
 
 ## 1. Vision
@@ -213,13 +213,16 @@ Checks:
 **Description:** Lets the examiner run and check the app without our keys or a working Polymarket API. Realizes UJ-3.
 
 #### FR-12: Sample Dataset
-The repository contains stored data for about 10 real Wallets (a mix of Verdicts, including at least one *Not enough data*) and the Synthetic Wallets, each with its Positions and the recorded price history around each buy fill. Large synthetic groups (the 1,000 coin-flippers) are not committed: loading the Sample Dataset regenerates them from the generator's fixed Seed. The committed Sample Dataset stays under 50 MB `[ASSUMPTION]` (raised from 25 MB by Edvard, 2026-11-23, Story 2.6: the 10 real Wallets' needed rows come to about 35 MB), checked by a test, so cloning needs no extra tools such as Git LFS.
+The repository contains stored data for about 10 real Wallets (a mix of Verdicts, including at least one *Not enough data*) and the Synthetic Wallets, each with its Positions. Price history around the buy fills is stored where the offline Copy Test reads it: which Wallets that is, is said in the last point below (the first wording, "each with ... the recorded price history around each buy fill", was changed on 2026-11-30, Story 6.5). Large synthetic groups (the 1,000 coin-flippers) are not committed: loading the Sample Dataset regenerates them from the generator's fixed Seed. The committed Sample Dataset stays under 50 MB `[ASSUMPTION]` (raised from 25 MB by Edvard, 2026-11-23, Story 2.6: the 10 real Wallets' needed rows come to about 35 MB), checked by a test, so cloning needs no extra tools such as Git LFS.
 - The real Wallets' price history is captured as early as possible and kept for good, because one-minute prices for past dates may stop being available (addendum).
+- Which price history is committed (Edvard, 2026-11-30, Story 6.5): for the real Wallets the app prices in the offline Scan with the default Cut-off Date (at least 10 tested bets after it: 4 of the 10), the points inside the windows of their Copy Samples as drawn with the default Seed. The other real Wallets have none: two are not in the offline Scan, four have fewer than 10 later bets. A sampled bet whose Market the capture did not have as resolved has no captured price and is left out and counted (FR-18c): 7 of the 212 sampled bets (six of those Markets resolved in November 2026, one on 21 October, the capture's first day). One more bet has captured prices with a hole at the 1- and 5-minute copy times and is left out at those two delays. An offline Scan with another Seed or Cut-off Date leaves the bets without stored prices out in the same way.
 - The Sample Dataset has one default Cut-off Date, 1 July 2025 (§9 Q6). The real Wallets have Positions both before and after it, so the Hold-up Test and Copy Test run offline with that date. Online, the user can choose any date (FR-16).
 - Stated limitation, one-way: for the two largest real Wallets (0xd218e4…, 0x63d43b…), the captured activity after the Cut-off Date stops at the 150,000-row cap (12 and 20 August 2025), so 808 and 418 of their 2,000 after-part Positions may miss later buy fills and are left out under the cap rule (FR-3). This cannot be repaired later: if the cap rule changes, the missing price windows can no longer be fetched once one-minute prices for those dates are gone. For the lookup window (the latest 2,000 Positions, Story 2.6) the capture holds too little for three Wallets: those two, and 0x729806…, whose activity before the Cut-off Date also stopped at the cap (from November 2024). Each window's trades start before what the capture holds, so every Position is "not fully read" and the three show *Not enough data* offline (recorded in `docs/real-wallets.md`, 2026-11-23).
 
 #### FR-13: Synthetic Wallets
-A script generates the Synthetic Wallets in the table below from a fixed Seed. It also generates the price paths: forecaster, slow drift towards the Outcome over hours; speed trader, a jump to the Outcome seconds after the buy; coin-flippers, no edge. Running it twice gives identical files.
+A script generates the Synthetic Wallets in the table below from a fixed Seed. It also generates the price paths: forecaster, slow drift towards the Outcome over hours; speed trader, a jump to the Outcome seconds after the buy. Running it twice gives identical files. (Until 2026-11-30 this sentence also listed "coin-flippers, no edge"; see the next paragraph.)
+
+The coin-flippers' price paths are not generated (Edvard, 2026-11-30, Story 6.5): the coin-flippers make no bets after the Cut-off Date, so there is nothing to price. Offline the Random Group Check therefore says *Not enough data*; it draws in the planted Scans of the tests (FR-18b). The steady sharp has no price path either, so the Copy Test counts its later bets as left out.
 
 | Synthetic Wallet | How it is built | Expected result | Used by |
 |---|---|---|---|

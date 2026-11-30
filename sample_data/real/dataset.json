@@ -58,6 +58,49 @@
    "before": 654
   }
  },
+ "prices": {
+  "rule": "the Copy Sample of each Wallet the app prices (its bets after the Cut-off Date); only the points inside the windows of its buy fills",
+  "seed": 44,
+  "source": "sample/capture/<wallet>/prices.json in sample-capture-cutoff-2025-07-01.zip",
+  "wallets": {
+   "0x0f4b0a6b7f82108924ac9c8320ed91028f504183": {
+    "captured_without_points": 0,
+    "coarse_or_failed": 0,
+    "not_in_the_capture": 1,
+    "points": 3495,
+    "sampled_positions": 89,
+    "windows_not_covered": 0,
+    "with_captured_prices": 88
+   },
+   "0x29306ddc4724e24a23bf1c8679aa034376ea9dcb": {
+    "captured_without_points": 0,
+    "coarse_or_failed": 0,
+    "not_in_the_capture": 0,
+    "points": 340,
+    "sampled_positions": 10,
+    "windows_not_covered": 0,
+    "with_captured_prices": 10
+   },
+   "0x73648309111de9f9d4e2a58a50f803fa7d30d44e": {
+    "captured_without_points": 0,
+    "coarse_or_failed": 0,
+    "not_in_the_capture": 0,
+    "points": 510,
+    "sampled_positions": 13,
+    "windows_not_covered": 0,
+    "with_captured_prices": 13
+   },
+   "0xd3a6e523c440f94f9259398fbcf7b5cc5ccffd55": {
+    "captured_without_points": 0,
+    "coarse_or_failed": 0,
+    "not_in_the_capture": 6,
+    "points": 14191,
+    "sampled_positions": 100,
+    "windows_not_covered": 0,
+    "with_captured_prices": 94
+   }
+  }
+ },
  "two_dates": [
   "0xd218e474776403a330142299f7796e8ba32eb5c9: CLOSED list fetched 2026-11-23, the rest captured 2026-10-23"
  ],

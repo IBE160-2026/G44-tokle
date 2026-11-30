@@ -12,6 +12,7 @@ The three-Position reference made without the app's code is in `test_reference_f
 from __future__ import annotations
 
 import json
+import math
 import os
 import sqlite3
 import subprocess
@@ -26,9 +27,11 @@ from test_holdup import DAY, SEED, address, counts, offline_scan, planted_client
 from test_watchlist import Row, hand_scan
 
 from liquidoracle.core import copytest, holdup, rng
-from liquidoracle.core.prices import MAX_AGE
+from liquidoracle.core.prices import MAX_AGE, fill_windows
 from liquidoracle.data import synthetic
+from liquidoracle.data.offline import REAL_DIR, OfflineClient
 from liquidoracle.data.errors import PolymarketUnavailable
+from liquidoracle.data.window import positions_near
 from liquidoracle.data.store import COPY_TEST, SCAN, SCAN_BEFORE, CopyTestRefused, JobStatus, ScanStep, Store
 from liquidoracle.records import (
     ActivityRow,
@@ -992,12 +995,30 @@ def test_fr18a_the_speed_trader_and_the_forecaster_copied_offline(
     assert forecaster.at(THIRTY).follower_pnl < forecaster.at(THIRTY).own_pnl  # arriving late costs something
 
 
-def test_fr18a_the_offline_scans_priced_wallets_and_the_ones_with_no_prices_yet(
+REPO = Path(__file__).resolve().parents[1]
+# The real Sample Wallets the offline Scan prices (Story 6.5): each one's tested bets after the Cut-off Date, its
+# Copy Sample, and how many sampled bets are priced at 1, 5 and 30 minutes from the capture's points in its file.
+# Counts only: no real Wallet's follower number is asserted before Story 6.6 reports real data.
+REAL_PRICED = {
+    "0x0f4b0a6b7f82108924ac9c8320ed91028f504183": (89, 89, (88, 88, 88)),  # 1 sampled bet is not in the capture
+    "0x29306ddc4724e24a23bf1c8679aa034376ea9dcb": (10, 10, (10, 10, 10)),
+    "0x73648309111de9f9d4e2a58a50f803fa7d30d44e": (13, 13, (13, 13, 13)),
+    # 6 sampled bets are not in the capture. One more has prices with a hole: it was bought in 166 fills, and for 8
+    # of them no price was recorded in the two minutes before the 1- and 5-minute copy times, so the whole bet is
+    # left out at those delays and priced at 30 minutes. So 8 real bets in all are left out at 5 minutes, 7 at 30.
+    "0xd3a6e523c440f94f9259398fbcf7b5cc5ccffd55": (307, 100, (93, 93, 94)),
+}
+ON_THE_LINE = "0x29306ddc4724e24a23bf1c8679aa034376ea9dcb"  # exactly the Minimum After-bets, all of them priced
+
+
+def test_fr18a_the_offline_scans_priced_wallets_and_their_priced_bets(
     offline_scan: tuple[Store, int, dict[str, holdup.Member]],
 ) -> None:
-    """FR-18a, AD-14: in the offline Scan the priced Wallets are the Passers and every other Wallet with at least 10
-    tested after bets. The steady sharp and the real Wallets have no stored prices (the real ones get theirs in
-    Story 6.5), so all their sampled bets are counted as left out at every delay, never priced at a guess."""
+    """FR-18a, FR-12, AD-14 (Story 6.5, matrix "Offline Scan"): in the offline Scan the priced Wallets are the
+    Passers and every other Wallet with at least 10 tested after bets. Among the real Wallets that is four, and
+    each is priced from the capture's points in its own file on the bets `REAL_PRICED` lists; a sampled bet with
+    no captured price is left out and counted, never priced at a guess (matrix "Sampled token not in the
+    capture"). The steady sharp has no price path, so all its 100 sampled bets are left out at every delay."""
     db, scan_id, members = offline_scan
     results = {r.wallet: r for r in db.copy_results(scan_id)}
     passers = {w for w, m in members.items() if holdup.group_of(m.verdict_before) == holdup.PASSERS}
@@ -1006,31 +1027,94 @@ def test_fr18a_the_offline_scans_priced_wallets_and_the_ones_with_no_prices_yet(
     assert all(count >= holdup.MIN_AFTER_BETS for wallet, count in after.items() if wallet not in passers)
     enough = {w for w, m in members.items() if m.after.tested_count >= holdup.MIN_AFTER_BETS}
     assert enough <= set(results)
-    with_prices = {address("forecaster"), address("speed-trader")}
+    real = {found.stem for found in (REPO / REAL_DIR).glob("0x*.json")}
+    assert len(real) == 10 and real & set(results) == set(REAL_PRICED) and not real & passers
+    for wallet, (after_positions, sampled, priced) in REAL_PRICED.items():
+        result = results[wallet]
+        assert (result.after_positions, result.sampled) == (after_positions, sampled)
+        assert tuple(r.priced for r in result.delays) == priced
+        assert all(r.priced + r.left_out == sampled and r.spent > 0 for r in result.delays)
+    with_prices = {address("forecaster"), address("speed-trader"), *REAL_PRICED}
     for wallet, result in results.items():
         assert result.sampled == min(result.after_positions, copytest.SAMPLE_SIZE)
         if wallet not in with_prices:
             assert all((r.priced, r.left_out, r.spent) == (0, result.sampled, 0.0) for r in result.delays)
     assert results[address("steady-sharp")].sampled == 100
-    real = [r for w, r in results.items() if r.after_positions > 100]
-    assert len(real) == 1 and real[0].sampled == 100  # 0xd3a6e5: "priced 100 of 307"
 
 
-def test_fr18b_the_offline_scans_copy_pool_is_too_small_for_the_check(
+def test_fr18b_the_offline_scans_copy_pool_is_still_too_small_for_the_check(
     offline_scan: tuple[Store, int, dict[str, holdup.Member]],
 ) -> None:
-    """FR-18b, AD-14 (Story 6.3, matrix "Offline Scan of the Sample Dataset"; Edvard, 2026-11-28): offline only the
-    forecaster and the speed trader have prices, so they are the whole Copy Pool, and both are Passers: one
-    possible group, Not enough data, nothing drawn. Their score is still their average Follower Return, and the
-    Passers' samples (the steady sharp's too) hold 300 Markets, none shared. Whether the offline Pool grows is
-    decided in Story 6.5."""
+    """FR-18b, AD-14 (Story 6.5, matrix "Offline Scan"; Edvard, 2026-11-30): with the real Wallets' prices the
+    offline Copy Pool is 6, the forecaster, the speed trader and the four priced real Wallets, and the two made-up
+    ones are the Passers in it: 15 possible groups, fewer than 1,000, so Not enough data and nothing drawn. It
+    stays so: the coin-flippers get no bets after the Cut-off Date and the steady sharp no price path. The score
+    is the two Passers' average Follower Return, and the Passers' samples (the steady sharp's too) hold 300
+    Markets, none shared."""
     db, scan_id, members = offline_scan
     found = db.copy_check(scan_id)
     assert found is not None
     pool = {r.wallet: r.at(FIVE).follower_return for r in db.copy_results(scan_id) if copytest.in_pool(r)}
-    assert set(pool) == {address("forecaster"), address("speed-trader")}
-    assert all(holdup.group_of(members[w].verdict_before) == holdup.PASSERS for w in pool)
-    assert (found.pool, found.passers, found.drawn, found.at_or_above, found.p_value) == (2, 2, 0, None, None)
-    assert found.score == pytest.approx(sum(pool.values()) / 2)
+    made_up = {address("forecaster"), address("speed-trader")}
+    assert set(pool) == made_up | set(REAL_PRICED)
+    # A Wallet with Not enough data before the Cut-off Date (0x29306d) is in neither Hold-up group, so not in `members`.
+    passers = {w for w, m in members.items() if holdup.group_of(m.verdict_before) == holdup.PASSERS}
+    assert set(pool) & passers == made_up
+    assert (found.pool, found.passers, found.drawn, found.at_or_above, found.p_value) == (6, 2, 0, None, None)
+    assert math.comb(found.pool, found.passers) == 15 < copytest.MIN_GROUPS
+    assert found.score == pytest.approx(sum(pool[w] for w in made_up) / 2)
     assert (found.shared_markets, found.passer_markets, found.not_fully_read) == (0, 300, 0)
     assert copytest.shown_verdict(found).value == "Not enough data"
+
+
+def test_fr18b_the_real_wallet_on_the_line_is_in_the_pool_with_no_bet_to_spare(
+    offline_scan: tuple[Store, int, dict[str, holdup.Member]],
+) -> None:
+    """FR-18b (Edvard's check before the expected numbers were locked, 2026-11-30): 0x29306d has exactly the
+    Minimum After-bets, 10 tested bets after the Cut-off Date, and the Copy Pool needs that many priced at 5
+    minutes. All 10 are, so it is in the Pool. One bet without a price would put it out: the Random Group Check
+    run again on the same results with that one bet unpriced gives a Pool of 5 with the same 2 Passers in it, 10
+    possible groups. The offline page's numbers rest on this Wallet, so they are pinned here."""
+    db, scan_id, members = offline_scan
+    results = db.copy_results(scan_id)
+    result = next(r for r in results if r.wallet == ON_THE_LINE)
+    assert result.after_positions == result.sampled == holdup.MIN_AFTER_BETS
+    assert result.at(FIVE).priced == holdup.MIN_AFTER_BETS and copytest.in_pool(result)
+    one_short = replace(result, delays=tuple(
+        replace(r, priced=r.priced - 1, left_out=r.left_out + 1) if r.delay == FIVE else r for r in result.delays
+    ))
+    assert not copytest.in_pool(one_short)
+    passers = {w for w, m in members.items() if holdup.group_of(m.verdict_before) == holdup.PASSERS}
+    stored = db.copy_check(scan_id)
+
+    def check(found: Sequence[CopyResult]) -> CopyCheck:
+        return copytest.random_group_check(
+            found, passers, seed=SEED, shared=stored.shared_markets, passer_markets=stored.passer_markets
+        )
+
+    assert check(results) == stored and (stored.pool, stored.passers) == (6, 2)  # the same check, run here again
+    without = check([one_short if r.wallet == ON_THE_LINE else r for r in results])
+    assert (without.pool, without.passers, without.drawn) == (5, 2, 0)
+    assert math.comb(without.pool, without.passers) == 10
+
+
+def test_ad14_the_builds_rule_asks_for_the_windows_the_scan_draws(
+    offline_scan: tuple[Store, int, dict[str, holdup.Member]],
+) -> None:
+    """AD-14, AD-24 (Story 6.5: one rule for the build and the Scan): for each priced real Wallet, the windows
+    `sample_windows` gives for the after part read from its committed file are exactly the windows of the buy
+    fills the offline Scan drew for it, token by token, at the same Seed. A real Wallet the Scan does not price
+    gets None, and so does a made-up Wallet with no later bets."""
+    db, scan_id, _ = offline_scan
+    drawn = {w.wallet: w for w in scan_module.copy_wallets(db, scan_id)}
+    for wallet in REAL_PRICED:
+        after = positions_near(OfflineClient([REPO / REAL_DIR / f"{wallet}.json"]), wallet, DAY, "after")
+        wanted = scan_module.sample_windows(wallet, after, seed=SEED)
+        assert wanted == {token: fill_windows(times) for token, times in copytest.fill_times(drawn[wallet].fills).items()}
+        assert len(wanted) == REAL_PRICED[wallet][1]
+    under = "0x0915962b4c6bc4505e7434a0de815a596a6667c3"  # 9 tested later bets: one short of being priced
+    after = positions_near(OfflineClient([REPO / REAL_DIR / f"{under}.json"]), under, DAY, "after")
+    assert scan_module.sample_windows(under, after, seed=SEED) is None and under not in drawn
+    sharp = next(w for w in synthetic.small_wallets() if w.name == "sharp-trader")
+    nothing_later = positions_near(OfflineClient.in_memory([sharp]), sharp.address, DAY, "after")
+    assert scan_module.sample_windows(sharp.address, nothing_later, seed=SEED) is None

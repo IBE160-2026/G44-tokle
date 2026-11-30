@@ -311,7 +311,13 @@ to the last). Nothing holds the focus. That each control works
     page = make_page(path, reduced_motion="reduce")
     page.evaluate(MARK_CONTROLS)
     count = page.evaluate(f"() => ({CONTROLS})().length")
-    start = page.evaluate(ACTIVE)  # the Lookup page starts in the field; the others start before the first control
+    # The Lookup page starts in its `autofocus` field; the others start before the first control. The browser sets
+    # that focus a moment after the page has loaded, so the walk waits for it: read too early, the start is taken as
+    # "before the first control" and the first Tab then lands on the button after the field (seen on CI, macOS,
+    # 29 Nov 2026: "Tab from stop -1 went to stop 6").
+    for field in page.locator("[autofocus]").all():
+        expect(field).to_be_focused()
+    start = page.evaluate(ACTIVE)
     forward = walk(page, "Tab", start, count)
     assert {stop for stop in forward if stop >= 0} == set(range(count))
     assert forward[-1] >= 0, "the Tab walk must end on a control"
