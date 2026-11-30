@@ -374,7 +374,7 @@ Arrows are the only allowed imports. `core` imports only `records`, the standard
 | Flask (with Jinja2) | 3.1.3 |
 | requests | 2.34.2 |
 | numpy | 2.5.4 |
-| anthropic (Python SDK) | 1.17.0 |
+| anthropic (Python SDK) | 1.17.0 (stage 3, parked: not installed, see the note under the table) |
 | python-dotenv | 1.2.4 |
 | SQLite | Python standard library `sqlite3` |
 | pytest | 9.1.1 |
@@ -385,6 +385,8 @@ Arrows are the only allowed imports. `core` imports only `records`, the standard
 | Language model | `claude-haiku-5-5` |
 | IBM Plex Serif (static WOFF2) | @ibm/plex-serif 2.0.0 |
 | Polymarket APIs | Data API v2, Gamma, CLOB `/prices-history` and `/v2/prices-history` |
+
+**Note (Edvard, 2026-11-30):** stage 3 is parked and not built (PRD s6.1), so nothing imports the `anthropic` package and `data/model.py` does not exist. The package was removed from `pyproject.toml` and `uv.lock` at the code freeze. Its row stays in the table as the version to install if stage 3 is picked up; the rule that only `data/model.py` may import it (AD-2) and its test stay as they are.
 
 ## Structural Seed
 
