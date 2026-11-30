@@ -16,6 +16,11 @@ offline Scan: each file keeps what all three walks read and must replay all thre
 writes the real volume list from the capture's own funnel (the Markets the Wallets were picked
 from, with their rows as Polymarket listed them), and stops if any of those rows could hold
 something from after the Cut-off Date (Edvard, 2026-11-27).
+
+Story 6.5 adds the recorded prices the offline Copy Test reads: for each Wallet the app prices, the
+capture's own one-minute price points inside the windows of its Copy Sample (Edvard, 2026-11-30).
+Which windows those are is the Copy phase's rule, handed in by the shell as a `SampleRule`, because
+this layer may not import `core` (AD-1). Every wanted window is read back through `OfflineClient`.
 """
 
 from __future__ import annotations
@@ -43,7 +48,17 @@ from liquidoracle.data.polymarket import (
     parse_time,
 )
 from liquidoracle.data.window import cutoff_at, positions_near
-from liquidoracle.records import ActivityRow, ListedPosition, Market, MarketHolder, Read, SampleWallet, Window
+from liquidoracle.records import (
+    PRICE_REQUEST_SPAN,
+    ActivityRow,
+    ListedPosition,
+    Market,
+    MarketHolder,
+    PricePoint,
+    Read,
+    SampleWallet,
+    Window,
+)
 
 CAPTURE_NAME = "sample-capture-cutoff-2025-07-01.zip"
 ADDITIONS_NAME = "sample-additions-2026-11-23.json"
@@ -53,6 +68,9 @@ STAGING_DIR = Path("instance") / "build-sample"  # git-ignored: files wait here 
 CAPTURED_ON = "2026-10-23"  # the capture's date (spike/FINDINGS.md)
 CUTOFF = "2025-07-01"  # the default Cut-off Date (Edvard, 2026-10-23), stored with the Sample Dataset
 CAPTURE_DIR = "sample/capture/"
+# One-minute price points around each buy fill of a Wallet's after part, by outcome token, fetched from the old
+# CLOB route on 21 to 23 October 2026 for the Markets resolved then (`spike/sample_capture.py`, AD-24).
+PRICE_FILE = CAPTURE_DIR + "{}/prices.json"
 # The 10 Sample Wallets, as spike/FINDINGS.md's table names them (Edvard, 2026-10-23; not the spares).
 # The zip's own `sample/picked.json` was zipped before that day's swap of 0x091596 in for 0x8861f0,
 # so the build never reads it (Edvard, 2026-11-23); each address must be in the zip.
@@ -96,6 +114,52 @@ GAMMA_KEYS = (
 
 class BuildError(Exception):
     """The build cannot go on; the message says why. Nothing is left half written in `sample_data/`."""
+
+
+Span = tuple[int, int]  # [start, end] in epoch seconds, both ends included (as `core/prices`)
+
+
+@dataclass(frozen=True, slots=True)
+class SampleRule:
+    """Which price windows a Wallet's after part needs for the Copy Test at `seed` (Story 6.5).
+
+    `windows_of(wallet, after_window, seed=...)` gives each sampled outcome token's windows, or None when the
+    app does not price the Wallet. The shell passes the Copy phase's own helper (`services.scan.sample_windows`),
+    so the build and the Scan cannot draw different samples. The Seed is held once, here: the build draws with
+    it and writes it to `dataset.json`, so the two cannot differ (review, Story 6.5).
+    """
+
+    seed: int
+    windows_of: Callable[..., Mapping[str, Sequence[Span]] | None]
+
+    def windows(self, wallet: str, after: Window) -> Mapping[str, Sequence[Span]] | None:
+        return self.windows_of(wallet, after, seed=self.seed)
+
+
+@dataclass(frozen=True, slots=True)
+class Priced:
+    """One Wallet's price points for the build's report and `dataset.json`: the sampled tokens (one per Copy
+    Sample Position), what the capture had for them, and each token's wanted windows with the points kept."""
+
+    sampled: int
+    not_captured: int  # no entry in the capture's price file: the capture did not have its Market as resolved
+    not_covered: int  # an entry whose captured windows do not cover every wanted window
+    coarse_or_failed: int  # marked coarse, or with a failed request: never stored as if one-minute (AD-24)
+    windows: dict[str, tuple[Span, ...]]  # the tokens the capture asked and answered whole
+    points: dict[str, tuple[PricePoint, ...]]  # those of them with a point inside their windows
+
+    @property
+    def with_prices(self) -> int:
+        return len(self.points)
+
+    @property
+    def without_points(self) -> int:
+        """Asked and answered, with no point inside the wanted windows: nothing traded there."""
+        return len(self.windows) - len(self.points)
+
+    @property
+    def stored(self) -> int:
+        return sum(map(len, self.points.values()))
 
 
 def sides_of(address: str) -> tuple[str | None, ...]:
@@ -193,6 +257,65 @@ def _captured(archive: zipfile.ZipFile, address: str) -> Captured:
         activity_until=activity_until,
         combos=combos,
     )
+
+
+def read_prices(zip_path: Path, address: str) -> dict[str, dict[str, Any]]:
+    """The capture's price file of one Wallet: token -> `windows`, `points` ([t, price]), `coarse`, `errors`."""
+    with zipfile.ZipFile(zip_path) as archive:
+        name = PRICE_FILE.format(address)
+        if name not in archive.namelist():
+            raise BuildError(f"{zip_path.name} has no price file for {address}, whose Copy Sample needs prices")
+        return json.loads(archive.read(name))
+
+
+def sample_prices(captured: Mapping[str, Mapping[str, Any]], wanted: Mapping[str, Sequence[Span]]) -> Priced:
+    """The capture's points inside the wanted windows, token by token (AD-14: only these are stored).
+
+    A token is stored only when the capture asked for every wanted window (each lies inside the captured
+    windows, joined as the app joins its own), was answered at one-minute grain and had no failed request.
+    Otherwise it gets no points and is counted by its reason: offline its Position is then left out and
+    counted, like any buy with no price (FR-18c). A token that was asked and has no point inside its windows
+    gets none either, and is counted too. Two prices for one second in one entry stop the build, as two
+    Wallets' files disagreeing would (`check_prices`).
+    """
+    windows: dict[str, tuple[Span, ...]] = {}
+    points: dict[str, tuple[PricePoint, ...]] = {}
+    not_captured = not_covered = coarse_or_failed = 0
+    for token_id in sorted(wanted):
+        spans = tuple(sorted((int(start), int(end)) for start, end in wanted[token_id]))
+        entry = captured.get(token_id)
+        if entry is None:
+            not_captured += 1
+            continue
+        asked = _joined((int(start), int(end)) for start, end in entry["windows"])
+        if not all(any(a <= start and end <= b for a, b in asked) for start, end in spans):
+            not_covered += 1
+        elif entry["coarse"] or entry["errors"]:
+            coarse_or_failed += 1
+        else:
+            kept: dict[int, float] = {}
+            for t, price in entry["points"]:
+                if any(a <= t <= b for a, b in spans) and kept.setdefault(int(t), float(price)) != float(price):
+                    raise BuildError(f"the capture gives token {token_id} two prices at {t}; nothing kept")
+            windows[token_id] = spans
+            if kept:
+                points[token_id] = tuple(PricePoint(token_id, t, kept[t]) for t in sorted(kept))
+    return Priced(len(wanted), not_captured, not_covered, coarse_or_failed, windows, points)
+
+
+def _joined(spans: Iterable[Span]) -> list[Span]:
+    """Spans sorted and joined where they overlap or follow each other with no second between.
+
+    The app joins a token's windows this way; the capture joined only overlapping ones, so two captured
+    windows one second apart cover a wanted window that spans both (review, Story 6.5).
+    """
+    joined: list[Span] = []
+    for start, end in sorted(spans):
+        if joined and start <= joined[-1][1] + 1:
+            joined[-1] = (joined[-1][0], max(joined[-1][1], end))
+        else:
+            joined.append((start, end))
+    return joined
 
 
 @dataclass(slots=True)
@@ -337,12 +460,21 @@ class Built:
     activity_read_until: int | None
     file_bytes: int
     parts: tuple[tuple[str, int], ...] = ()  # Positions in the before and after parts (Story 4.7); none if lookup-only
+    priced: Priced | None = None  # its Copy Sample's price points (Story 6.5); None if the app does not price it
 
 
-def build(zip_path: Path, root: Path, *, pick: Sequence[str] = PICK, log: Callable[[str], None] = print) -> list[Built]:
+def build(
+    zip_path: Path,
+    root: Path,
+    *,
+    rule: SampleRule,
+    pick: Sequence[str] = PICK,
+    log: Callable[[str], None] = print,
+) -> list[Built]:
     """Writes `sample_data/real/` from the capture and the additions file. No network (AD-14).
 
-    The Wallets' files, `dataset.json`, and the real volume list with its holder rows (Story 4.7)."""
+    The Wallets' files, `dataset.json`, and the real volume list with its holder rows (Story 4.7). `rule`
+    says which price windows each Wallet's Copy Sample needs; their points come from the capture (Story 6.5)."""
     capture_sha = checked(zip_path)
     additions_path = zip_path.with_name(ADDITIONS_NAME)
     if not additions_path.is_file():
@@ -361,11 +493,14 @@ def build(zip_path: Path, root: Path, *, pick: Sequence[str] = PICK, log: Callab
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)
     try:
-        built = [_written(captured[address], additions, markets, staging, log) for address in pick]
+        built = [_written(captured[address], additions, markets, staging, log, zip_path, rule) for address in pick]
+        check_prices(staging, built)
         funnel = real_funnel(zip_path, captured, markets, [a for a in pick if a not in LOOKUP_ONLY], staging)
         sample_json.write_funnel(staging / FUNNEL_FILE, funnel.volumes, funnel.holders)
         log(f"real volume list: {len(funnel.volumes)} Markets, {sum(map(len, funnel.holders.values()))} holder rows")
-        dataset = _dataset(zip_path, capture_sha, additions_path, additions_sha, additions, captured, pick, built, funnel)
+        dataset = _dataset(
+            zip_path, capture_sha, additions_path, additions_sha, additions, captured, pick, built, funnel, rule.seed
+        )
         (staging / DATASET_FILE).write_bytes((json.dumps(dataset, indent=1, sort_keys=True) + "\n").encode("utf-8"))
         out = root / REAL_DIR
         out.mkdir(parents=True, exist_ok=True)
@@ -379,10 +514,22 @@ def build(zip_path: Path, root: Path, *, pick: Sequence[str] = PICK, log: Callab
 
 
 def _written(
-    captured: Captured, additions: Additions, markets: Mapping[str, Market], folder: Path, log: Callable[[str], None]
+    captured: Captured,
+    additions: Additions,
+    markets: Mapping[str, Market],
+    folder: Path,
+    log: Callable[[str], None],
+    zip_path: Path,
+    rule: SampleRule,
 ) -> Built:
-    """One Wallet's trimmed file in `folder`, kept only if it replays each window of the whole capture."""
+    """One Wallet's trimmed file in `folder`, kept only if it replays each window of the whole capture.
+
+    With an after part the app prices, the file also gets the capture's points for its Copy Sample (Story 6.5)."""
     wallet, windows = _trimmed(captured, additions, markets, sides_of(captured.address))
+    wanted = rule.windows(captured.address, windows["after"]) if "after" in windows else None
+    priced = None if wanted is None else sample_prices(read_prices(zip_path, captured.address), wanted)
+    if priced is not None:
+        wallet = dataclasses.replace(wallet, prices=tuple(p for token in sorted(priced.points) for p in priced.points[token]))
     path = folder / f"{captured.address}.json"
     sample_json.write_wallet(path, wallet, compact=True)
     for side, window in windows.items():
@@ -399,8 +546,45 @@ def _written(
     lookup = windows[None]
     parts = tuple((side, len(window.positions)) for side, window in windows.items() if side is not None)
     shown = "".join(f", {side} part {count:,}" for side, count in parts)
+    if priced is not None:
+        shown += (f", prices for {priced.with_prices} of {priced.sampled} sampled Positions"
+                  f" ({priced.stored:,} points)")
     log(f"{captured.address}: {len(lookup.positions):,} Positions in the window{shown}, file {size / 1e6:.1f} MB")
-    return Built(captured.address, path, len(lookup.positions), lookup.activity_read_until, size, parts)
+    return Built(captured.address, path, len(lookup.positions), lookup.activity_read_until, size, parts, priced)
+
+
+def check_prices(folder: Path, built: Sequence[Built]) -> None:
+    """Refuses the build unless the written files give back the stored price points, window by window.
+
+    Every wanted window of every stored token is asked through `OfflineClient.price_history` over all the
+    written files together, as the offline Copy phase asks, and must return exactly the points kept from the
+    capture. Two Wallets' files that give one token two prices for one second stop the build here too.
+    """
+    wanted: dict[str, set[Span]] = {}
+    kept: dict[str, dict[int, float]] = {}
+    for item in built:
+        if item.priced is None:
+            continue
+        for token_id, spans in item.priced.windows.items():
+            wanted.setdefault(token_id, set()).update(spans)
+            for point in item.priced.points.get(token_id, ()):
+                if kept.setdefault(token_id, {}).setdefault(point.t, point.price) != point.price:
+                    raise BuildError(f"the capture gives token {token_id} two prices at {point.t}; nothing kept")
+    client = OfflineClient(sorted(folder.glob("0x*.json")))
+    for token_id in sorted(wanted):
+        expected = kept.get(token_id, {})
+        for start, end in sorted(wanted[token_id]):
+            for low in range(start, end + 1, PRICE_REQUEST_SPAN + 1):  # one request covers at most that span
+                high = min(end, low + PRICE_REQUEST_SPAN)
+                try:
+                    read = client.price_history(token_id, low, high).points
+                except ValueError as error:
+                    raise BuildError(f"the written files cannot serve the prices of token {token_id} ({error})") from None
+                if [(p.t, p.price) for p in read] != [(t, expected[t]) for t in sorted(expected) if low <= t <= high]:
+                    raise BuildError(
+                        f"the written files give other prices for token {token_id} in [{low}, {high}] than the capture;"
+                        " nothing kept"
+                    )
 
 
 def _dataset(
@@ -413,12 +597,33 @@ def _dataset(
     pick: Sequence[str],
     built: Sequence[Built],
     funnel: sample_json.FunnelFile,
+    seed: int,
 ) -> dict[str, Any]:
     """dataset.json: the Cut-off Date, both sources with their SHA-256, and the build's checks (FR-12).
 
     Story 4.7: the Positions in each Wallet's before and after parts, the Wallets kept to their lookup
-    window with the reason, and where the real volume list came from with its counts."""
+    window with the reason, and where the real volume list came from with its counts. Story 6.5: the Seed
+    the Copy Samples were drawn with and, per priced Wallet, its sampled Positions, what the capture had for
+    them (the five counts add up to the sampled Positions) and how many points are stored."""
     return {
+        "prices": {
+            "seed": seed,
+            "source": f"{PRICE_FILE.format('<wallet>')} in {zip_path.name}",
+            "rule": "the Copy Sample of each Wallet the app prices (its bets after the Cut-off Date); only the"
+                    " points inside the windows of its buy fills",
+            "wallets": {
+                item.address: {
+                    "sampled_positions": item.priced.sampled,
+                    "with_captured_prices": item.priced.with_prices,
+                    "captured_without_points": item.priced.without_points,
+                    "not_in_the_capture": item.priced.not_captured,
+                    "windows_not_covered": item.priced.not_covered,
+                    "coarse_or_failed": item.priced.coarse_or_failed,
+                    "points": item.priced.stored,
+                }
+                for item in built if item.priced is not None
+            },
+        },
         "cutoff": CUTOFF,
         "wallets": list(pick),
         "parts": {item.address: dict(item.parts) for item in built if item.parts},

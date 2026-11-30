@@ -37,6 +37,7 @@ from liquidoracle.records import (
     HOLDUP_AFTER,  # AD-22: the scope of a Scan's Hold-up group results (FR-17)
     HOLDUP_GROUPS,
     PRICE_ROUTES,
+    ROUTE_SAMPLE,
     ActivityRow,
     Candidate,
     CopyCheck,
@@ -936,6 +937,24 @@ class Store:
                 "INSERT OR REPLACE INTO price_point (token_id, t, price) VALUES (?, ?, ?)",
                 ((token_id, point.t, point.price) for point in points),
             )
+
+    def drop_sample_prices(self) -> int:
+        """Forget the price windows read from the Sample Dataset (route `sample`) and the points only they cover;
+        returns how many windows were dropped (AD-14, Story 6.5).
+
+        A stored window is final for Polymarket's history (AD-4), but the Sample Dataset's files can gain points,
+        and a window stored empty would never be asked again. `load-sample` calls this, so the next Copy Test
+        reads the files anew. A point that also lies inside a window from another route is kept.
+        """
+        with self._write() as db:
+            db.execute(
+                "DELETE FROM price_point WHERE EXISTS (SELECT 1 FROM price_window w WHERE w.token_id = price_point.token_id"
+                " AND w.route = ? AND price_point.t BETWEEN w.start_at AND w.end_at)"
+                " AND NOT EXISTS (SELECT 1 FROM price_window w WHERE w.token_id = price_point.token_id"
+                " AND w.route <> ? AND price_point.t BETWEEN w.start_at AND w.end_at)",
+                (ROUTE_SAMPLE, ROUTE_SAMPLE),
+            )
+            return db.execute("DELETE FROM price_window WHERE route = ?", (ROUTE_SAMPLE,)).rowcount
 
     def price_windows(self, token_id: str) -> tuple[tuple[int, int], ...]:
         """The stored windows [start, end] of one token, oldest first: what need not be asked again (AD-4)."""

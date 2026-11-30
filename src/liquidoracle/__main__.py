@@ -110,12 +110,18 @@ def build_sample(root: Path, capture: Path, *, fetch: bool) -> int:
 
     Without `--fetch` it makes no network call. With it, the Gamma records and 0xd218e4's newest
     CLOSED pages the capture lacks are first fetched once, read-only, through the app's own client.
+
+    Story 6.5: the build also keeps the capture's price points for each priced Wallet's Copy Sample. Which
+    windows those are is the Copy phase's own rule, handed to the build here because the data layer may
+    not import the core (AD-1). The Seed is the default one, whatever `.env` says: the committed files
+    must not depend on this computer's settings (AD-14).
     """
     import zipfile
 
     from liquidoracle.data import real_sample
     from liquidoracle.data.errors import PolymarketUnavailable
     from liquidoracle.data.polymarket import PolymarketClient
+    from liquidoracle.services.scan import sample_windows
     from liquidoracle.settings import MAX_REQUESTS_PER_SECOND
 
     if not in_repository(root, "build-sample"):
@@ -125,7 +131,8 @@ def build_sample(root: Path, capture: Path, *, fetch: bool) -> int:
         if fetch:
             path = real_sample.fetch_additions(capture, PolymarketClient(MAX_REQUESTS_PER_SECOND), pick=real_sample.PICK)
             print(f"Wrote {path} and its .sha256 ({time.monotonic() - started:.0f} s)")
-        built = real_sample.build(capture, root, pick=real_sample.PICK)
+        rule = real_sample.SampleRule(Settings().seed, sample_windows)
+        built = real_sample.build(capture, root, rule=rule, pick=real_sample.PICK)
     # LookupError covers KeyError, NotAvailableOffline and NoPolymarketHistory (review, Story 2.6).
     except (real_sample.BuildError, PolymarketUnavailable, zipfile.BadZipFile, OSError, ValueError, LookupError) as error:
         print(f"build-sample stopped: {error}", file=sys.stderr)
@@ -155,6 +162,11 @@ def load_sample(root: Path) -> int:
         addresses = client.addresses()
         database = Store(root / OFFLINE_DB)
         try:
+            # The Sample Dataset can gain price points (Story 6.5), so what an earlier Copy Test stored of it,
+            # empty windows included, is forgotten and asked again from the files (AD-14).
+            dropped = database.drop_sample_prices()
+            if dropped:
+                print(f"Forgot {dropped:,} stored price windows of the Sample Dataset; the next Copy Test reads them again.")
             print(f"Loading {len(addresses):,} Sample Wallets into {database.path} ...")
             for done, address in enumerate(addresses, start=1):
                 fetch.fetch_wallet(client, database, address)

@@ -73,6 +73,7 @@ from liquidoracle.records import (
     RankedWallet,
     ScanFunnel,
     Verdict,
+    Window,
 )
 from liquidoracle.services import prices
 from liquidoracle.services.fetch import FRESH_FOR, fetch_wallet
@@ -451,12 +452,11 @@ def copy_wallets(store: Store, scan_id: int, between: Callable[[], None] = lambd
     for wallet in sorted(after_ids):
         fetch_id = after_ids[wallet]
         part = None if fetch_id is None else as_of_part(_snapshot(store, fetch_id), scan.as_of)
-        position_set = parts_position_set([] if part is None else [part])
-        if part is not None and copytest.is_priced(wallet in passers, position_set.tested_count):
-            sample = copytest.copy_sample(position_set.tested, seed=scan.seed, wallet=wallet)
-            in_sample = {position.condition_id for position in sample}
+        drawn = None if part is None else copy_sample_of(part, seed=scan.seed, wallet=wallet, passer=wallet in passers)
+        if part is not None and drawn is not None:
+            in_sample = {position.condition_id for position in drawn.sample}
             wallets.append(CopyWallet(
-                wallet, position_set.tested_count, sample, copytest.buy_fills(sample, part.activity),
+                wallet, drawn.after_positions, drawn.sample, drawn.fills,
                 {m.condition_id: m for m in part.markets if m.condition_id in in_sample}, wallet in flagged,
                 wallet in passers,
             ))
@@ -464,6 +464,44 @@ def copy_wallets(store: Store, scan_id: int, between: Callable[[], None] = lambd
             wallets.append(CopyWallet(wallet, 0, (), {}, {}, wallet in flagged, passer=True))
         between()
     return wallets
+
+
+@dataclass(frozen=True, slots=True)
+class DrawnSample:
+    """A priced Wallet's Copy Sample and those Positions' buy fills, drawn from its after part (FR-18a)."""
+
+    after_positions: int  # M: the tested Positions of the after part
+    sample: tuple[Position, ...]
+    fills: dict[tuple[str, str], tuple[ActivityRow, ...]]
+
+
+def copy_sample_of(part: Snapshot | Window, *, seed: int, wallet: str, passer: bool) -> DrawnSample | None:
+    """The Copy Sample of one Wallet's after part, or None when the Wallet is not priced (`copytest.is_priced`).
+
+    The one place that goes from an after part to a Copy Sample and its buy fills: the Copy phase calls it for
+    each Scan Wallet, and `build-sample` calls it (through `sample_windows`) to know which price windows of the
+    real Sample Wallets to keep (Story 6.5). The part is built by the one builder (AD-11), so a stored snapshot
+    and the window it was stored from give the same sample.
+    """
+    position_set = parts_position_set([part])
+    if not copytest.is_priced(passer, position_set.tested_count):
+        return None
+    sample = copytest.copy_sample(position_set.tested, seed=seed, wallet=wallet)
+    return DrawnSample(position_set.tested_count, sample, copytest.buy_fills(sample, part.activity))
+
+
+def sample_windows(wallet: str, after: Window, *, seed: int) -> dict[str, tuple[tuple[int, int], ...]] | None:
+    """The price windows the Copy phase needs for one Wallet's after part, by outcome token, or None when the
+    Wallet is not priced: fewer than the Minimum After-bets tested Positions (AD-14, AD-24; Story 6.5).
+
+    `build-sample` keeps the capture's price points inside these windows. The Wallet is taken as not a Passer:
+    who passes is a Scan's result, which the build does not have, and no real Sample Wallet passed before the
+    default Cut-off Date. Each token's windows are those `copy_scan` asks for a Wallet that holds it alone.
+    """
+    drawn = copy_sample_of(after, seed=seed, wallet=wallet, passer=False)
+    if drawn is None:
+        return None
+    return {token_id: fill_windows(times) for token_id, times in copytest.fill_times(drawn.fills).items()}
 
 
 def copy_scan(
@@ -626,7 +664,7 @@ def scan_results(
     return results[0], results[1]
 
 
-def parts_position_set(parts: Sequence[Snapshot]) -> PositionSet:
+def parts_position_set(parts: Sequence[Snapshot | Window]) -> PositionSet:
     """The Position set of a Wallet's parts taken together, already cut to the Scan's as-of time (AD-11, AD-22).
 
     The two parts never share a Market (AD-7), so their rows are simply put together. The Watchlist's

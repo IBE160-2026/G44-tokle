@@ -11,6 +11,7 @@ from flask import Flask
 import liquidoracle.__main__ as cli
 from liquidoracle.data import synthetic
 from liquidoracle.data.store import LIVE_DB, OFFLINE_DB, Store
+from liquidoracle.records import ROUTE_CLOB, ROUTE_SAMPLE, PricePoint
 from liquidoracle.settings import Settings
 
 
@@ -230,3 +231,30 @@ def test_run_with_a_broken_database_stops_plainly(
     err = capsys.readouterr().err
     assert "cannot be opened" in err and "Delete that file" in err and "Traceback" not in err
     assert fake_server == {}
+
+
+def test_load_sample_forgets_the_sample_datasets_stored_price_windows(
+    in_empty_dir: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """AD-14 (Story 6.5, matrix "Old `offline.db`"): an offline database that ran a Copy Test before the Sample
+    Dataset had a token's prices holds an empty window for it, which is never asked again. load-sample drops the
+    windows read from the Sample Dataset and says so; a window from Polymarket's route is kept."""
+    monkeypatch.setattr(synthetic, "COIN_FLIPPERS", 2)
+    fake_repository(in_empty_dir)
+    db = Store(in_empty_dir / OFFLINE_DB)
+    try:
+        db.save_prices("7001", ((100, 200),), (), ROUTE_SAMPLE)
+        db.save_prices("7001", ((300, 400),), (PricePoint("7001", 350, 0.5),), ROUTE_SAMPLE)
+        db.save_prices("7002", ((100, 200),), (PricePoint("7002", 150, 0.4),), ROUTE_CLOB)
+    finally:
+        db.close()
+    assert cli.main(["load-sample"]) == 0
+    assert "Forgot 2 stored price windows of the Sample Dataset" in capsys.readouterr().out
+    db = Store(in_empty_dir / OFFLINE_DB)
+    try:
+        assert db.price_windows("7001") == () and db.prices("7001") == ()
+        assert db.price_windows("7002") == ((100, 200),) and len(db.prices("7002")) == 1
+    finally:
+        db.close()
+    assert cli.main(["load-sample"]) == 0
+    assert "Forgot" not in capsys.readouterr().out

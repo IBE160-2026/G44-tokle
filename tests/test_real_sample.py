@@ -12,7 +12,7 @@ import json
 import time
 import zipfile
 from collections.abc import Iterable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +24,8 @@ from liquidoracle.data.offline import REAL_DIR, OfflineClient, sample_files
 from liquidoracle.data.real_sample import ADDITIONS_NAME, CAPTURE_NAME, BuildError, build, fetch_additions
 from liquidoracle.data.store import Store
 from liquidoracle.data.window import positions_near
-from liquidoracle.records import ActivityRow, ListedPosition, MarketHolder, Read, SampleWallet
+from liquidoracle.records import ActivityRow, ListedPosition, MarketHolder, PricePoint, Read, SampleWallet, Window
+from liquidoracle.services.scan import sample_windows
 from liquidoracle.services.fetch import fetch_wallet, stored_result
 from liquidoracle.services.lookup import Lookup, Outcome
 
@@ -36,6 +37,9 @@ SPARE = "0x" + "3" * 40
 PICKED = (W1, W2)
 T0 = 1_740_000_000  # Feb 2025
 DAY = 86_400
+# The older tests are about rows, not prices: this rule prices no Wallet, as the app's rule does for a Wallet with
+# fewer than 10 tested bets after the Cut-off Date (Story 6.5).
+NO_PRICES = real_sample.SampleRule(SEED, lambda wallet, after, seed: None)
 
 
 def cid(n: int) -> str:
@@ -95,6 +99,8 @@ def capture_zip(
             archive.writestr(base + "activity_before.json", json.dumps({"rows": before, "capped": parts.get("before_capped", False)}))
             archive.writestr(base + "activity_after.json",
                              json.dumps({"rows": parts.get("after", []), "capped": parts.get("after_capped", False)}))
+            if parts.get("prices") is not None:  # the capture's price file (Story 6.5); a Wallet may have none
+                archive.writestr(base + "prices.json", json.dumps(parts["prices"]))
         archive.writestr(f"sample/capture/{SPARE}/positions.json", "not read")  # spares are never read
     real_sample.write_sha256(path)
     return path
@@ -202,7 +208,7 @@ def built(folder: Path) -> tuple[Path, Path, FakeLive]:
     zip_path, live = small_capture(folder)
     root = repo(folder / "repo")
     fetch_additions(zip_path, live, pick=PICKED, log=lambda _: None)  # type: ignore[arg-type]
-    build(zip_path, root, pick=PICKED, log=lambda _: None)
+    build(zip_path, root, rule=NO_PRICES, pick=PICKED, log=lambda _: None)
     return zip_path, root, live
 
 
@@ -239,7 +245,7 @@ def test_build_twice_gives_identical_bytes(tmp_path: Path) -> None:
     """AD-14: the same zip and additions give the same files, byte for byte."""
     zip_path, root, _ = built(tmp_path)
     first = snapshot(root / REAL_DIR)
-    build(zip_path, root, pick=PICKED, log=lambda _: None)
+    build(zip_path, root, rule=NO_PRICES, pick=PICKED, log=lambda _: None)
     assert snapshot(root / REAL_DIR) == first
 
 
@@ -266,7 +272,7 @@ def test_capped_start_cuts_the_read_at_once(tmp_path: Path) -> None:
     zip_path = capture_zip(tmp_path, {W1: w})
     root = repo(tmp_path / "repo")
     fetch_additions(zip_path, FakeLive({cid(n): raw_gamma(n) for n in (1, 2)}), pick=[W1], log=lambda _: None)  # type: ignore[arg-type]
-    build(zip_path, root, pick=[W1], log=lambda _: None)
+    build(zip_path, root, rule=NO_PRICES, pick=[W1], log=lambda _: None)
     window = positions_near(OfflineClient([root / REAL_DIR / f"{W1}.json"]), W1)
     assert window.activity == () and window.activity_read_until is not None
     assert window.activity_read_until < min(m.start_time or 0 for m in window.markets)
@@ -279,7 +285,7 @@ def test_wrong_zip_is_refused_and_nothing_written(tmp_path: Path) -> None:
     fetch_additions(zip_path, live, pick=PICKED, log=lambda _: None)  # type: ignore[arg-type]
     zip_path.with_name(CAPTURE_NAME + ".sha256").write_text("0" * 64 + f"  {CAPTURE_NAME}\n", encoding="utf-8")
     with pytest.raises(BuildError, match="does not match"):
-        build(zip_path, root, pick=PICKED)
+        build(zip_path, root, rule=NO_PRICES, pick=PICKED)
     assert not (root / REAL_DIR).exists()
 
 
@@ -290,7 +296,7 @@ def test_changed_additions_file_is_refused(tmp_path: Path) -> None:
     additions = zip_path.with_name(ADDITIONS_NAME)
     additions.write_bytes(additions.read_bytes().replace(b"Sports", b"Sp0rts"))
     with pytest.raises(BuildError, match=ADDITIONS_NAME):
-        build(zip_path, repo(tmp_path / "repo"), pick=PICKED)
+        build(zip_path, repo(tmp_path / "repo"), rule=NO_PRICES, pick=PICKED)
 
 
 def test_missing_sha256_file_or_additions_is_refused(tmp_path: Path) -> None:
@@ -298,10 +304,10 @@ def test_missing_sha256_file_or_additions_is_refused(tmp_path: Path) -> None:
     zip_path, _ = small_capture(tmp_path)
     root = repo(tmp_path / "repo")
     with pytest.raises(BuildError, match="--fetch"):
-        build(zip_path, root, pick=PICKED)
+        build(zip_path, root, rule=NO_PRICES, pick=PICKED)
     zip_path.with_name(CAPTURE_NAME + ".sha256").unlink()
     with pytest.raises(BuildError, match="SHA-256 file"):
-        build(zip_path, root, pick=PICKED)
+        build(zip_path, root, rule=NO_PRICES, pick=PICKED)
 
 
 def test_fetch_asks_gamma_once_per_market_and_records_what_it_lacks(tmp_path: Path) -> None:
@@ -318,7 +324,7 @@ def test_fetch_asks_gamma_once_per_market_and_records_what_it_lacks(tmp_path: Pa
     fetch_additions(zip_path, live, pick=PICKED, log=lambda _: None)  # type: ignore[arg-type]
     assert len(live.asked) == asked  # never asked again
     with pytest.raises(BuildError, match="Gamma has no record"):
-        build(zip_path, repo(tmp_path / "repo"), pick=PICKED)
+        build(zip_path, repo(tmp_path / "repo"), rule=NO_PRICES, pick=PICKED)
 
 
 def test_cut_closed_list_comes_from_the_additions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -332,7 +338,7 @@ def test_cut_closed_list_comes_from_the_additions(tmp_path: Path, monkeypatch: p
     fetch_additions(zip_path, live, pick=[W1], log=lambda _: None)  # type: ignore[arg-type]
     fetch_additions(zip_path, live, pick=[W1], log=lambda _: None)  # type: ignore[arg-type]
     assert live.list_calls == 1
-    build(zip_path, root, pick=[W1], log=lambda _: None)
+    build(zip_path, root, rule=NO_PRICES, pick=[W1], log=lambda _: None)
     window = positions_near(OfflineClient([root / REAL_DIR / f"{W1}.json"]), W1)
     assert {p.condition_id for p in window.positions} == {cid(1), cid(2), cid(3)}
     dataset = json.loads((root / REAL_DIR / "dataset.json").read_text(encoding="utf-8"))
@@ -348,7 +354,7 @@ def test_trim_drops_open_rows_older_than_the_window(tmp_path: Path, monkeypatch:
     zip_path = capture_zip(tmp_path, {W1: w})
     root = repo(tmp_path / "repo")
     fetch_additions(zip_path, FakeLive({cid(n): raw_gamma(n) for n in range(1, n_open + 1)}), pick=[W1], log=lambda _: None)  # type: ignore[arg-type]
-    build(zip_path, root, pick=[W1], log=lambda _: None)  # refuses unless the replayed window is identical
+    build(zip_path, root, rule=NO_PRICES, pick=[W1], log=lambda _: None)  # refuses unless the replayed window is identical
     wallet = sample_json.read_wallet(root / REAL_DIR / f"{W1}.json")
     window = positions_near(OfflineClient([root / REAL_DIR / f"{W1}.json"]), W1)
     assert len(window.positions) == 2_000
@@ -369,7 +375,7 @@ def test_a_file_that_replays_another_window_is_not_kept(tmp_path: Path, monkeypa
 
     monkeypatch.setattr(real_sample, "_trimmed", drop_one)
     with pytest.raises(BuildError, match=f"{W1}: the written file gives another lookup window"):
-        build(zip_path, root, pick=PICKED, log=lambda _: None)
+        build(zip_path, root, rule=NO_PRICES, pick=PICKED, log=lambda _: None)
     assert not (root / REAL_DIR / f"{W1}.json").exists()
 
 
@@ -380,7 +386,7 @@ def test_neg_risk_check_names_markets_that_are_not_yes_no(tmp_path: Path) -> Non
     live.known[cid(2)] = raw_gamma(2, negRisk=True, negRiskMarketID="0xe", outcomes='["Up", "Down"]')
     root = repo(tmp_path / "repo")
     fetch_additions(zip_path, live, pick=PICKED, log=lambda _: None)  # type: ignore[arg-type]
-    build(zip_path, root, pick=PICKED, log=lambda _: None)
+    build(zip_path, root, rule=NO_PRICES, pick=PICKED, log=lambda _: None)
     dataset = json.loads((root / REAL_DIR / "dataset.json").read_text(encoding="utf-8"))
     assert dataset["neg_risk_check"] == {"neg_risk_markets": 2, "not_yes_no": [cid(2)]}
 
@@ -438,7 +444,7 @@ def test_a_failed_build_leaves_the_committed_set_as_it_was(tmp_path: Path, monke
 
     monkeypatch.setattr(real_sample, "_trimmed", break_second)
     with pytest.raises(BuildError, match=W2):
-        build(zip_path, root, pick=PICKED, log=lambda _: None)
+        build(zip_path, root, rule=NO_PRICES, pick=PICKED, log=lambda _: None)
     assert snapshot(root / REAL_DIR) == before
     assert not (root / real_sample.STAGING_DIR).exists()
 
@@ -450,8 +456,13 @@ def test_build_sample_command_builds_from_the_zip_without_network(tmp_path: Path
     fetch_additions(zip_path, live, pick=PICKED, log=lambda _: None)  # type: ignore[arg-type]
     monkeypatch.setattr(real_sample, "PICK", PICKED)
     monkeypatch.chdir(repo(tmp_path / "repo"))
+    # Story 6.5: the Copy Samples are drawn with the default Seed, whatever this computer's `.env` says, and the
+    # command hands the build the app's own rule: neither Wallet has 10 later bets, so neither needs a price file.
+    (tmp_path / "repo" / ".env").write_text("SEED=7\n", encoding="utf-8")
     assert cli.main(["build-sample", str(zip_path)]) == 0
     assert "Done: 2 real Wallets" in capsys.readouterr().out
+    prices = json.loads((tmp_path / "repo" / REAL_DIR / "dataset.json").read_text(encoding="utf-8"))["prices"]
+    assert (prices["seed"], prices["wallets"]) == (SEED, {})
     assert sorted(p.name for p in (tmp_path / "repo" / REAL_DIR).iterdir()) == sorted([f"{W1}.json", f"{W2}.json", "dataset.json", "funnel-markets.json"])
 
 
@@ -496,15 +507,18 @@ def two_sided(
     extra: Iterable[dict[str, Any]] = (),
     gamma: dict[int, dict[str, Any]] | None = None,
     after_capped: bool = False,
+    prices: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[Path, FakeLive]:
     """W1 with two Markets on each side of the Cut-off Date; `extra` adds activity rows (a planted late one),
-    `gamma` changes a Market's Gamma record, `after_capped` cuts the capture's after read short."""
+    `gamma` changes a Market's Gamma record, `after_capped` cuts the capture's after read short, `prices` is
+    its captured price file (none by default)."""
     rows = [raw_trade(n, T0 + n * DAY) for n in (*BEFORE_N, *AFTER_N)] + list(extra)
     w1 = {
         "closed": [raw_position(n) for n in (*BEFORE_N, *AFTER_N)],
         "before": [row for row in rows if row["timestamp"] < CUT],
         "after": sorted((row for row in rows if row["timestamp"] >= CUT), key=lambda row: row["timestamp"]),
         "after_capped": after_capped,
+        "prices": prices,
     }
     known = {cid(n): raw_gamma(n, **(gamma or {}).get(n, {})) for n in (*BEFORE_N, *AFTER_N)}
     return capture_zip(folder, {W1: w1}, funnel), FakeLive(known)
@@ -520,7 +534,7 @@ def build_two_sided(folder: Path, **options: Any) -> Path:
     zip_path, live = two_sided(folder, **options)
     root = repo(folder / "repo")
     fetch_additions(zip_path, live, pick=[W1], log=lambda _: None)  # type: ignore[arg-type]
-    build(zip_path, root, pick=[W1], log=lambda _: None)
+    build(zip_path, root, rule=NO_PRICES, pick=[W1], log=lambda _: None)
     return root
 
 
@@ -555,7 +569,7 @@ def test_ad14_a_file_that_replays_another_part_is_not_kept(side: str, tmp_path: 
 
     monkeypatch.setattr(real_sample, "_trimmed", other_part)
     with pytest.raises(BuildError, match=f"{W1}: the written file gives another {side} window"):
-        build(zip_path, root, pick=[W1], log=lambda _: None)
+        build(zip_path, root, rule=NO_PRICES, pick=[W1], log=lambda _: None)
     assert not (root / REAL_DIR).exists() or not any((root / REAL_DIR).iterdir())
 
 
@@ -630,7 +644,7 @@ def test_ad21_no_peeking_check_stops_the_build(planted: str, match: str, tmp_pat
     root = repo(tmp_path / "repo")
     fetch_additions(zip_path, live, pick=[W1], log=lambda _: None)  # type: ignore[arg-type]
     with pytest.raises(BuildError, match=match):
-        build(zip_path, root, pick=[W1], log=lambda _: None)
+        build(zip_path, root, rule=NO_PRICES, pick=[W1], log=lambda _: None)
     assert not (root / REAL_DIR).exists() or not any((root / REAL_DIR).iterdir())
 
 
@@ -699,7 +713,7 @@ def test_ad21_no_peeking_check_sees_every_late_holding_row(planted: str, match: 
     root = repo(tmp_path / "repo")
     fetch_additions(zip_path, live, pick=[W1], log=lambda _: None)  # type: ignore[arg-type]
     with pytest.raises(BuildError, match=match):
-        build(zip_path, root, pick=[W1], log=lambda _: None)
+        build(zip_path, root, rule=NO_PRICES, pick=[W1], log=lambda _: None)
     assert not (root / REAL_DIR).exists() or not any((root / REAL_DIR).iterdir())
 
 
@@ -731,6 +745,238 @@ def test_ad14_real_volume_list_needs_the_funnel_and_a_file_for_each_market(tmp_p
                 target.writestr(name, source.read(name))
     with pytest.raises(BuildError, match="funnel_markets_20250701.json"):
         real_sample.real_funnel(bare, captured, markets, [W1], empty)
+
+
+# --- the Copy Sample's price points (Story 6.5; AD-14, AD-24, FR-12) -------------------------------
+
+BUY = T0 + 140 * DAY  # W1's buy in Market 140, after the Cut-off Date; the token bought is "1401"
+SPAN = (BUY - 120, BUY + 1920)  # the window of that buy: 2 minutes before to 32 minutes after (AD-14)
+INSIDE = ((SPAN[0], 0.40), (BUY + 60, 0.41), (SPAN[1], 0.45))
+OUTSIDE = ((SPAN[0] - 1, 0.10), (SPAN[1] + 1, 0.90))
+# A hand rule, so these tests do not lean on the app's own: W1's Copy Sample is its bet in Market 140.
+ONE_TOKEN = real_sample.SampleRule(SEED, lambda wallet, after, seed: {"1401": (SPAN,)})
+
+
+def captured(*pairs: tuple[int, float], windows: Iterable[tuple[int, int]] = (SPAN,), coarse: bool = False,
+             errors: Iterable[str] = ()) -> dict[str, Any]:
+    """One token's entry in the capture's price file, as `spike/sample_capture.py` wrote it."""
+    return {"windows": [list(w) for w in windows], "points": [list(p) for p in pairs], "coarse": coarse,
+            "requests": 1, "errors": list(errors)}
+
+
+def build_priced(folder: Path, prices: dict[str, dict[str, Any]] | None, rule: real_sample.SampleRule = ONE_TOKEN) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    zip_path, live = two_sided(folder, prices=prices)
+    root = repo(folder / "repo")
+    fetch_additions(zip_path, live, pick=[W1], log=lambda _: None)  # type: ignore[arg-type]
+    build(zip_path, root, rule=rule, pick=[W1], log=lambda _: None)
+    return root
+
+
+def price_counts(root: Path) -> dict[str, Any]:
+    return json.loads((root / REAL_DIR / "dataset.json").read_text(encoding="utf-8"))["prices"]
+
+
+def test_ad14_build_keeps_the_captures_points_inside_the_sample_windows(tmp_path: Path) -> None:
+    """AD-14, AD-24, FR-12 (Story 6.5, matrix "Build"): the rule is asked with the Wallet's after part and the
+    rule's own Seed; the file gets the capture's points inside the sampled bet's window, both ends included, and
+    nothing outside it or of a token that was not sampled. `OfflineClient` serves them, and dataset.json has
+    the Seed the rule was asked with and the counts."""
+    asked: list[tuple[str, Window, int]] = []
+
+    def windows_of(wallet: str, after: Window, seed: int) -> dict[str, tuple[tuple[int, int], ...]]:
+        asked.append((wallet, after, seed))
+        return {"1401": (SPAN,)}
+
+    other = T0 + 141 * DAY
+    prices = {"1401": captured(*INSIDE, *OUTSIDE, windows=[(SPAN[0] - 60, SPAN[1] + 60)]),
+              "1411": captured((other, 0.5), windows=[(other - 120, other + 1920)])}
+    root = build_priced(tmp_path, prices, real_sample.SampleRule(7, windows_of))  # not the default Seed
+    (wallet, after, seed), = asked
+    assert (wallet, seed) == (W1, 7)  # one Seed: the one the rule draws with is the one dataset.json records
+    assert after.side == "after" and sorted(p.condition_id for p in after.positions) == [cid(n) for n in AFTER_N]
+    path = root / REAL_DIR / f"{W1}.json"
+    kept = tuple(PricePoint("1401", t, price) for t, price in INSIDE)
+    assert sample_json.read_wallet(path).prices == kept
+    assert OfflineClient([path]).price_history("1401", *SPAN).points == kept
+    assert OfflineClient([path]).price_history("1411", other - 120, other + 1920).points == ()
+    assert price_counts(root) == {
+        "seed": 7,
+        "source": f"sample/capture/<wallet>/prices.json in {CAPTURE_NAME}",
+        "rule": "the Copy Sample of each Wallet the app prices (its bets after the Cut-off Date); only the points"
+                " inside the windows of its buy fills",
+        "wallets": {W1: {"sampled_positions": 1, "with_captured_prices": 1, "captured_without_points": 0,
+                         "not_in_the_capture": 0, "windows_not_covered": 0, "coarse_or_failed": 0, "points": 3}},
+    }
+
+
+def test_ad14_build_with_prices_twice_gives_identical_bytes(tmp_path: Path) -> None:
+    """AD-14 (Story 6.5, matrix "Build twice"): the same zip, additions and rule give the same files, byte for
+    byte, also when the capture lists the points in another order."""
+    root = build_priced(tmp_path, {"1401": captured(*reversed(INSIDE), *OUTSIDE)})
+    first = snapshot(root / REAL_DIR)
+    build(tmp_path / CAPTURE_NAME, root, rule=ONE_TOKEN, pick=[W1], log=lambda _: None)
+    assert snapshot(root / REAL_DIR) == first
+    assert sample_json.read_wallet(root / REAL_DIR / f"{W1}.json").prices == tuple(PricePoint("1401", t, p) for t, p in INSIDE)
+
+
+@pytest.mark.parametrize(
+    ("entry", "reason"),
+    [
+        (None, "not_in_the_capture"),  # the capture never asked for this token: its Market was not resolved then
+        (captured(*INSIDE, windows=[(SPAN[0] + 1, SPAN[1])]), "windows_not_covered"),  # asked, not for the whole window
+        (captured(*INSIDE, coarse=True), "coarse_or_failed"),  # not one-minute points: never stored as if they were
+        (captured(*INSIDE, errors=["HTTP 500"]), "coarse_or_failed"),  # a request for it failed
+        (captured(*OUTSIDE), "captured_without_points"),  # asked and answered, with no point inside the window
+    ],
+    ids=["not captured", "window not covered", "coarse", "failed request", "no point inside"],
+)
+def test_ad24_a_sampled_bet_without_usable_captured_prices_gets_none_and_is_counted(
+    entry: dict[str, Any] | None, reason: str, tmp_path: Path
+) -> None:
+    """AD-24, FR-18c (Story 6.5, matrix "Sampled token not in the capture", "Captured token marked coarse or with
+    errors"): such a token gets no price points, so offline its bet is left out and counted like any buy with no
+    price, and dataset.json counts it under its own reason: the five counts always add up to the sampled bets
+    (review, Story 6.5). Nothing is made up and the build goes on."""
+    root = build_priced(tmp_path, {} if entry is None else {"1401": entry})
+    assert sample_json.read_wallet(root / REAL_DIR / f"{W1}.json").prices == ()
+    assert OfflineClient([root / REAL_DIR / f"{W1}.json"]).price_history("1401", *SPAN).points == ()
+    found = price_counts(root)["wallets"][W1]
+    kinds = ("with_captured_prices", "captured_without_points", "not_in_the_capture", "windows_not_covered", "coarse_or_failed")
+    assert {kind: found[kind] for kind in kinds} == {kind: int(kind == reason) for kind in kinds}
+    assert (found["sampled_positions"], found["points"]) == (1, 0)
+
+
+def test_ad14_captured_windows_one_second_apart_cover_a_window_that_spans_both(tmp_path: Path) -> None:
+    """AD-14 (Story 6.5 review): the app joins a token's windows that follow each other with no second between;
+    the capture joined only overlapping ones. Two captured windows one second apart are the whole wanted window,
+    so the token is stored, not counted as uncovered."""
+    middle = BUY + 900
+    halves = [(SPAN[0], middle), (middle + 1, SPAN[1])]
+    root = build_priced(tmp_path, {"1401": captured(*INSIDE, windows=halves)})
+    assert sample_json.read_wallet(root / REAL_DIR / f"{W1}.json").prices == tuple(PricePoint("1401", t, p) for t, p in INSIDE)
+    assert price_counts(root)["wallets"][W1]["windows_not_covered"] == 0
+    gap = [(SPAN[0], middle), (middle + 2, SPAN[1])]  # a second between them was never asked for
+    other = build_priced(tmp_path / "gap", {"1401": captured(*INSIDE, windows=gap)})
+    assert price_counts(other)["wallets"][W1]["windows_not_covered"] == 1
+
+
+def test_ad24_two_prices_for_one_second_in_the_capture_stop_the_build(tmp_path: Path) -> None:
+    """AD-24 (Story 6.5 review): if the capture lists two different prices for one second of one token, neither is
+    picked silently: the build stops and writes nothing. The same price twice is one point."""
+    twice = build_priced(tmp_path / "same", {"1401": captured(*INSIDE, INSIDE[1])})
+    assert len(sample_json.read_wallet(twice / REAL_DIR / f"{W1}.json").prices) == 3
+    zip_path, live = two_sided(tmp_path, prices={"1401": captured(*INSIDE, (INSIDE[1][0], 0.99))})
+    root = repo(tmp_path / "repo")
+    fetch_additions(zip_path, live, pick=[W1], log=lambda _: None)  # type: ignore[arg-type]
+    with pytest.raises(BuildError, match=f"two prices at {INSIDE[1][0]}"):
+        build(zip_path, root, rule=ONE_TOKEN, pick=[W1], log=lambda _: None)
+    assert not (root / REAL_DIR).exists()
+
+
+def test_ad14_a_priced_wallet_without_a_price_file_stops_the_build(tmp_path: Path) -> None:
+    """AD-14 (Story 6.5, matrix "Zip has no price file"): a Wallet whose Copy Sample needs prices, in a zip with no
+    price file for it, stops the build with the Wallet's name, and nothing is written."""
+    zip_path, live = two_sided(tmp_path)
+    root = repo(tmp_path / "repo")
+    fetch_additions(zip_path, live, pick=[W1], log=lambda _: None)  # type: ignore[arg-type]
+    with pytest.raises(BuildError, match=f"no price file for {W1}"):
+        build(zip_path, root, rule=ONE_TOKEN, pick=[W1], log=lambda _: None)
+    assert not (root / REAL_DIR).exists() and not (root / real_sample.STAGING_DIR).exists()
+
+
+def test_ad14_a_wallet_the_app_does_not_price_needs_no_price_file(tmp_path: Path) -> None:
+    """AD-14 (Story 6.5; Edvard, 2026-11-30): a Wallet the rule does not price gets no price points and no line in
+    dataset.json's price counts, and its capture needs no price file."""
+    root = build_priced(tmp_path, None, NO_PRICES)
+    assert sample_json.read_wallet(root / REAL_DIR / f"{W1}.json").prices == ()
+    assert price_counts(root)["wallets"] == {}
+
+
+@pytest.mark.parametrize(("later_bets", "priced"), [(10, True), (9, False)], ids=["10 later bets", "9 later bets"])
+def test_ad14_the_command_prices_a_wallet_by_the_apps_own_rule(
+    later_bets: int, priced: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """AD-14, FR-12 (Story 6.5 review: the whole chain, not a hand rule): `build-sample` hands the build the Copy
+    phase's own rule. A Wallet with 10 tested bets after the Cut-off Date gets the capture's points for all 10,
+    its whole Copy Sample; with 9 it is not priced, gets none and needs no price file."""
+    later = range(140, 140 + later_bets)
+    rows = [raw_trade(n, T0 + n * DAY) for n in (*BEFORE_N, *later)]
+    w1 = {
+        "closed": [raw_position(n) for n in (*BEFORE_N, *later)],
+        "before": [row for row in rows if row["timestamp"] < CUT],
+        "after": [row for row in rows if row["timestamp"] >= CUT],
+        "prices": {
+            f"{n}1": captured((T0 + n * DAY + 60, 0.4), windows=[(T0 + n * DAY - 120, T0 + n * DAY + 1920)]) for n in later
+        } if priced else None,
+    }
+    zip_path = capture_zip(tmp_path, {W1: w1})
+    fetch_additions(zip_path, FakeLive({cid(n): raw_gamma(n) for n in (*BEFORE_N, *later)}), pick=[W1], log=lambda _: None)  # type: ignore[arg-type]
+    monkeypatch.setattr(real_sample, "PICK", (W1,))
+    monkeypatch.chdir(repo(tmp_path / "repo"))
+    assert cli.main(["build-sample", str(zip_path)]) == 0
+    assert ("prices for 10 of 10 sampled Positions (10 points)" in capsys.readouterr().out) is priced
+    stored = sample_json.read_wallet(tmp_path / "repo" / REAL_DIR / f"{W1}.json").prices
+    found = price_counts(tmp_path / "repo")
+    assert found["seed"] == SEED
+    if priced:
+        assert sorted(p.token_id for p in stored) == sorted(f"{n}1" for n in later)
+        assert found["wallets"][W1]["sampled_positions"] == found["wallets"][W1]["with_captured_prices"] == 10
+    else:
+        assert stored == () and found["wallets"] == {}
+
+
+LONG_SPAN = (BUY - 120, BUY + 20 * DAY)  # a Wallet that kept buying one token for weeks: one merged window
+LONG_POINTS = ((LONG_SPAN[0], 0.3), (BUY + 15 * DAY, 0.6), (LONG_SPAN[1], 0.9))
+LONG_TOKEN = real_sample.SampleRule(SEED, lambda wallet, after, seed: {"1401": (LONG_SPAN,)})
+
+
+@pytest.mark.parametrize(
+    ("rule", "entry"),
+    [(ONE_TOKEN, captured(*INSIDE)), (LONG_TOKEN, captured(*LONG_POINTS, windows=[LONG_SPAN]))],
+    ids=["one request", "a point lost in the second piece of a long window"],
+)
+def test_ad14_files_that_give_other_prices_than_the_capture_are_not_kept(
+    rule: real_sample.SampleRule, entry: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AD-14 (Story 6.5, matrix "Written file gives other points than the capture"): every wanted window is read
+    back through `OfflineClient`; a file that lost a point on the way stops the build and leaves the set as it
+    was. Also when the lost point lies beyond the first 14 days of a long window, which is read back in pieces
+    (review, Story 6.5)."""
+    root = build_priced(tmp_path, {"1401": entry}, rule)
+    before = snapshot(root / REAL_DIR)
+    real_write = sample_json.write_wallet
+
+    def lossy(path: Path, wallet: SampleWallet, **options: Any) -> None:
+        real_write(path, dataclasses.replace(wallet, prices=wallet.prices[:-1]), **options)
+
+    monkeypatch.setattr(sample_json, "write_wallet", lossy)
+    with pytest.raises(BuildError, match="other prices for token 1401"):
+        build(tmp_path / CAPTURE_NAME, root, rule=rule, pick=[W1], log=lambda _: None)
+    assert snapshot(root / REAL_DIR) == before and not (root / real_sample.STAGING_DIR).exists()
+
+
+def test_ad14_two_wallets_with_two_prices_for_one_second_stop_the_build(tmp_path: Path) -> None:
+    """AD-14, AD-24 (Story 6.5): two Wallets may hold the same token. If their captured points disagree for one
+    second, the price would depend on the file order, so the build stops; the same price twice is fine."""
+    def item(address: str, price: float) -> real_sample.Built:
+        point = PricePoint("1401", BUY, price)
+        priced = real_sample.Priced(1, 0, 0, 0, {"1401": (SPAN,)}, {"1401": (point,)})
+        path = tmp_path / f"{address}.json"
+        sample_json.write_wallet(path, SampleWallet(address, "w", (), (), (), prices=(point,)))
+        return real_sample.Built(address, path, 0, None, 0, (), priced)
+
+    real_sample.check_prices(tmp_path, [item(W1, 0.5), item(W2, 0.5)])
+    with pytest.raises(BuildError, match="two prices at"):
+        real_sample.check_prices(tmp_path, [item(W1, 0.5), item(W2, 0.6)])
+
+
+def test_ad14_a_window_longer_than_one_request_is_read_back_in_pieces(tmp_path: Path) -> None:
+    """AD-14 (Story 6.5): a Wallet that keeps buying one token for weeks has one long merged window. The read-back
+    asks for it in pieces of at most 14 days, as the client allows (a point lost in a later piece is caught: see
+    `test_ad14_files_that_give_other_prices_than_the_capture_are_not_kept`)."""
+    root = build_priced(tmp_path, {"1401": captured(*LONG_POINTS, windows=[LONG_SPAN])}, LONG_TOKEN)
+    assert sample_json.read_wallet(root / REAL_DIR / f"{W1}.json").prices == tuple(PricePoint("1401", t, p) for t, p in LONG_POINTS)
 
 
 # --- the committed real Wallets (FR-12, FR-14, NFR-10) --------------------------------------------
@@ -824,3 +1070,52 @@ def test_nfr13_each_real_wallet_gives_its_recorded_result(address: str, tmp_path
     store.close()
     assert result is not None
     assert (result.result.verdict.value, result.result.tested_count, round(result.result.real_pnl)) == RECORDED[address]
+
+
+# --- the committed price points (Story 6.5; FR-12, AD-14) ------------------------------------------
+
+# Per priced real Wallet: sampled Positions, those with captured prices, those not in the capture, stored points.
+COMMITTED_PRICES = {
+    "0x0f4b0a6b7f82108924ac9c8320ed91028f504183": (89, 88, 1, 3_495),
+    "0x29306ddc4724e24a23bf1c8679aa034376ea9dcb": (10, 10, 0, 340),
+    "0x73648309111de9f9d4e2a58a50f803fa7d30d44e": (13, 13, 0, 510),
+    "0xd3a6e523c440f94f9259398fbcf7b5cc5ccffd55": (100, 94, 6, 14_191),
+}
+
+
+def test_fr12_committed_prices_are_recorded_for_the_four_priced_wallets() -> None:
+    """FR-12, AD-14 (Story 6.5; Edvard, 2026-11-30): dataset.json records the default Seed and, for the four real
+    Wallets the app prices, the sampled bets, how many have captured prices and how many points are stored. Seven
+    sampled bets are not in the capture (it did not have their Markets as resolved); no token was coarse, failed,
+    asked for too short a window or without a point, so the counts add up to the sampled bets."""
+    prices = json.loads((COMMITTED / "dataset.json").read_text(encoding="utf-8"))["prices"]
+    assert prices["seed"] == SEED == 44
+    assert {
+        address: (w["sampled_positions"], w["with_captured_prices"], w["not_in_the_capture"], w["points"])
+        for address, w in prices["wallets"].items()
+    } == COMMITTED_PRICES
+    for found in prices["wallets"].values():
+        assert (found["coarse_or_failed"], found["windows_not_covered"], found["captured_without_points"]) == (0, 0, 0)
+        assert found["with_captured_prices"] + found["not_in_the_capture"] == found["sampled_positions"]
+    assert sum(w["not_in_the_capture"] for w in prices["wallets"].values()) == 7
+
+
+@pytest.mark.parametrize("address", committed_wallets() if (COMMITTED / "dataset.json").is_file() else [])
+def test_fr12_each_committed_file_holds_its_copy_samples_points_and_no_others(address: str) -> None:
+    """FR-12, AD-14, AD-24 (Story 6.5, matrix "Build"): a priced Wallet's file holds price points only for bets
+    the app's own rule samples from its after part at the default Seed, each point inside one of that bet's
+    windows, as many tokens and points as dataset.json says. Every other real Wallet's file holds none, and the
+    rule prices none of them: the committed set and the rule agree on which four Wallets are priced."""
+    path = COMMITTED / f"{address}.json"
+    stored = sample_json.read_wallet(path).prices
+    wanted = None
+    if address not in real_sample.LOOKUP_ONLY:  # the two lookup-only Wallets have no after part in their files
+        wanted = sample_windows(address, positions_near(OfflineClient([path]), address, date(2025, 7, 1), "after"), seed=SEED)
+    if address not in COMMITTED_PRICES:
+        assert stored == () and wanted is None
+        return
+    sampled, with_prices, _, points = COMMITTED_PRICES[address]
+    assert wanted is not None and len(wanted) == sampled
+    assert len({p.token_id for p in stored}) == with_prices and len(stored) == points
+    assert all(any(start <= p.t <= end for start, end in wanted[p.token_id]) for p in stored)
+    assert list(stored) == sorted(stored, key=lambda p: (p.token_id, p.t)) and len({(p.token_id, p.t) for p in stored}) == points

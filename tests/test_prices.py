@@ -858,3 +858,81 @@ def test_ad24_offline_two_prices_for_one_second_are_an_error() -> None:
     other = replace(same, prices=tuple(replace(p, price=0.123) for p in wallet.prices))
     with pytest.raises(ValueError, match="two prices"):
         OfflineClient.in_memory([wallet, other]).price_history(token, bought_at - 120, bought_at + 1920)
+
+
+# --- the Sample Dataset's stored windows can be forgotten (Story 6.5; AD-14) -------------------------
+
+
+def test_ad14_stored_sample_windows_are_dropped_with_their_points_and_nothing_else(store: Store) -> None:
+    """AD-14, AD-4 (Story 6.5, matrix "Old `offline.db`"): `drop_sample_prices` forgets every window with route
+    `sample`, also an empty one, and the points only such a window covers. Windows from Polymarket's routes stay
+    with their points, also a point that lies inside a sample window too. It says how many windows it dropped."""
+    store.save_prices(TOKEN, ((100, 200),), points((150, 0.3)), ROUTE_SAMPLE)
+    store.save_prices(TOKEN, ((300, 400),), (), ROUTE_SAMPLE)  # asked while the files had no points for it
+    store.save_prices(TOKEN, ((500, 600),), points((550, 0.5)), ROUTE_CLOB)
+    store.save_prices(TOKEN, ((540, 700),), points((560, 0.6), (650, 0.7)), ROUTE_SAMPLE)
+    store.save_prices("7002", ((100, 200),), points((150, 0.9), token="7002"), ROUTE_V2)
+    store.save_prices("7003", ((100, 200),), (), ROUTE_REFUSED)
+    assert store.drop_sample_prices() == 3
+    assert store.price_windows(TOKEN) == ((500, 600),)
+    assert store.prices(TOKEN) == points((550, 0.5), (560, 0.6))  # 560 is inside the kept window as well
+    assert store.price_windows("7002") == ((100, 200),) and store.prices("7002") == points((150, 0.9), token="7002")
+    assert store.price_windows("7003") == ((100, 200),)
+    assert store.drop_sample_prices() == 0
+
+
+def test_ad14_a_token_stored_empty_is_asked_again_after_the_drop(sample_root: Path, store: Store) -> None:
+    """AD-14, AD-4 (Story 6.5, matrix "Old `offline.db`"): a window stored empty before the files had points for
+    its token is never asked again; after the drop the plan asks for it, and the fetch stores the files' points."""
+    token, bought_at, _ = later_buy("forecaster")
+    (window,) = fill_windows([bought_at])
+    store.save_prices(token, (window,), (), ROUTE_SAMPLE)
+    assert price_service.plan(store, token, [bought_at]) == () and store.prices(token) == ()
+    assert store.drop_sample_prices() == 1
+    (request,) = price_service.plan(store, token, [bought_at])
+    assert price_service.fetch(OfflineClient(sample_files(sample_root)), store, request) == ROUTE_SAMPLE
+    assert len(store.prices(token)) == 35
+
+
+def test_ad14_offline_a_files_prices_are_read_once(sample_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """AD-14 (Story 6.5): the Copy phase asks token by token, in token order, so its requests jump between
+    Wallet files. Each file is read once for its prices, not again for every request (the real Wallets' files are
+    several MB; measured, the offline Scan was 84 s with a re-read per request and 68 s without)."""
+    from liquidoracle.data import sample_json
+
+    reads: list[str] = []
+    real_read = sample_json.read_wallet
+    monkeypatch.setattr(sample_json, "read_wallet", lambda path: reads.append(Path(path).stem) or real_read(path))
+    client = OfflineClient(sample_files(sample_root))
+    for _ in range(3):
+        for name in ("forecaster", "speed-trader"):
+            token, bought_at, _ = later_buy(name)
+            assert len(client.price_history(token, bought_at - 120, bought_at + 1920).points) == 35
+    assert sorted(reads) == ["forecaster", "speed-trader"]
+
+
+def test_ad24_offline_prices_kept_in_memory_follow_the_files(tmp_path: Path) -> None:
+    """AD-24 (Story 6.5 and its review): the kept points never outlive their file. A Wallet file written after
+    the first price request (a `load-sample` run while the app is open) is found, and a file that was already
+    read for its prices and is then written again with another price is served with the new price, also when
+    the list of files has not changed."""
+    from liquidoracle.data import sample_json
+
+    synthetic.write_small(tmp_path)
+    forecaster = tmp_path / synthetic.SMALL_DIR / "forecaster.json"
+    speed_file = tmp_path / synthetic.SMALL_DIR / "speed-trader.json"
+    hidden = tmp_path / "forecaster.json"
+    forecaster.replace(hidden)
+    client = OfflineClient(sample_files(tmp_path), list_files=lambda: sample_files(tmp_path))
+    speed, speed_at, _ = later_buy("speed-trader")
+    token, bought_at, _ = later_buy("forecaster")
+    first = client.price_history(speed, speed_at - 120, speed_at + 1920).points
+    assert len(first) == 35 and first[0].price == 0.5
+    assert client.price_history(token, bought_at - 120, bought_at + 1920).points == ()
+    hidden.replace(forecaster)
+    assert len(client.price_history(token, bought_at - 120, bought_at + 1920).points) == 35
+    wallet = sample_json.read_wallet(speed_file)
+    changed = tuple(replace(p, price=0.123456) if (p.token_id, p.t) == (speed, first[0].t) else p for p in wallet.prices)
+    sample_json.write_wallet(speed_file, replace(wallet, prices=changed))  # the same list of files, another content
+    again = client.price_history(speed, speed_at - 120, speed_at + 1920).points
+    assert again[0].price == 0.123456 and again[1:] == first[1:]

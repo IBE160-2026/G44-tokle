@@ -99,6 +99,7 @@ class OfflineClient:
         self._memory: dict[str, SampleWallet] = {}
         self._memory_markets: dict[str, Market] = {}
         self._holder_rows: dict[str, tuple[MarketHolder, ...]] = {}
+        self._price_points: dict[Path, tuple[tuple[int, int], dict[str, tuple[PricePoint, ...]]]] = {}
 
     @classmethod
     def in_memory(cls, wallets: Sequence[SampleWallet], markets: Iterable[Market] = ()) -> OfflineClient:
@@ -254,6 +255,10 @@ class OfflineClient:
         as live when Polymarket has no price, so its buys' Positions are left out and counted (FR-18c). A request the
         live client refuses as a bug (a token id that is not a number, a window over 14 days or ending before
         it starts) is refused here too. Two files that give one token two prices for the same second are an error.
+
+        Each file's points are read once and kept by token (Story 6.5): the Copy phase asks token by token, and
+        the real Wallets' files are several MB each. Reading the file again for every request made the offline
+        Scan take 84 s; with the points kept it takes 68 s (measured; 66 s before the real Wallets had prices).
         """
         if not isinstance(token_id, str) or not TOKEN.fullmatch(token_id):
             raise ValueError(f"not an outcome token id: {token_id!r}")
@@ -266,11 +271,11 @@ class OfflineClient:
         paths = self._get_index().prices.get(token_id)
         if paths is None and self._refresh():  # a file written since the start (as for a Wallet or a Market)
             paths = self._get_index().prices.get(token_id)
-        wallets = [wallet for wallet in self._memory.values() if wallet.prices]
-        wallets += [self._read(path)[0] for path in paths or ()]
+        held = [wallet.prices for wallet in self._memory.values() if wallet.prices]
+        held += [self._points(path).get(token_id, ()) for path in paths or ()]
         found: dict[int, PricePoint] = {}
-        for wallet in wallets:
-            for point in wallet.prices:
+        for points in held:
+            for point in points:
                 if point.token_id != token_id or not start <= point.t <= end:
                     continue
                 if found.setdefault(point.t, point).price != point.price:
@@ -329,6 +334,23 @@ class OfflineClient:
         if path is None:
             raise NotAvailableOffline(f"Wallet {wallet} is not in the Sample Dataset")
         return self._read(path)[0]
+
+    def _points(self, path: Path) -> dict[str, tuple[PricePoint, ...]]:
+        """One file's price points by outcome token, in file order, read once and kept while the file stays as
+        it was: a file written again (another time or size) is read again, so points from an older version of a
+        Sample file are never served, also when the list of files has not changed (review, Story 6.5)."""
+        stat = path.stat()
+        stamp = (stat.st_mtime_ns, stat.st_size)
+        with self._lock:
+            kept = self._price_points.get(path)
+        if kept is None or kept[0] != stamp:
+            by_token: dict[str, list[PricePoint]] = {}
+            for point in sample_json.read_wallet(path).prices:
+                by_token.setdefault(point.token_id, []).append(point)
+            kept = (stamp, {token_id: tuple(points) for token_id, points in by_token.items()})
+            with self._lock:
+                self._price_points[path] = kept
+        return kept[1]
 
     def _read(self, path: Path) -> tuple[SampleWallet, dict[str, Market]]:
         """Read one file, keeping the last one: a fetch asks for one Wallet's lists in a row."""
