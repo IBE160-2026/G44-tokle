@@ -31,6 +31,7 @@ For each Before-Cut-off Passer of a finished Scan, show what a follower copying 
 - **The gate fails** (measured 2026-11-28: 301 of 1,000 planted Scans, against 53 of 1,000 with Passers picked at random). So no Copy Verdict is shown except *Not enough data*; one switch in the core says so, and the page story must plan the top of the page from that.
 - The same data and Seed give identical results. At most 5 requests per second to Polymarket, through the one shared limiter. Tests run with sockets blocked.
 - The committed Sample Dataset stays under 50 MB (41 MB before this epic) and is rebuilt by script from the raw capture, never by hand.
+- Committed prices for real Wallets (Edvard, 2026-11-30): only for the 4 the app prices in the offline Scan (at least 10 tested later bets: 0x0f4b0a, 0x29306d, 0x736483, 0xd3a6e5), the points inside their Copy Samples' windows at the default Seed, taken from the capture's own price files. Seven sampled bets have no captured price (their Markets resolved after the capture) and are left out and counted. The coin-flippers get no later bets or price paths and the steady sharp no price path, so offline the Random Group Check stays *Not enough data*.
 - If the old price route is gone when the real-data run is made, the Copy Test runs on the frozen 50-Wallet insurance pool, with its limits stated.
 
 ## Technical Decisions
@@ -63,6 +64,6 @@ For each Before-Cut-off Passer of a finished Scan, show what a follower copying 
 ## Cross-Story Dependencies
 
 - 6.1 gives 6.2 the price client, `price_at` and stored windows. 6.2 gives 6.3 the per-Wallet Follower Return. 6.4 shows what 6.2 and 6.3 store. 6.5 needs 6.2's Copy Sample rule to know which windows to keep. 6.6 needs all of them and the old route, or the insurance pool.
-- The synthetic price paths and the after parts come from Epic 4; the Passers and the Comparison Group from Epic 5. In the offline Scan only the forecaster and the speed trader have prices: the steady sharp and the real Wallets have none until 6.5, and the coin-flippers have no after bets. So the offline Copy Pool is too small and its Random Group Check says *Not enough data*; whether that changes is decided in 6.5 (Edvard, 2026-11-28).
+- The synthetic price paths and the after parts come from Epic 4; the Passers and the Comparison Group from Epic 5. In the offline Scan the forecaster, the speed trader and, from 6.5, four real Wallets have prices: the Copy Pool is 6 with 2 Passers in it (15 possible groups), so the Random Group Check says *Not enough data*, and it stays so (Edvard, 2026-11-30: no later bets for the coin-flippers, no price path for the steady sharp). 0x29306d is in the Pool with exactly the minimum of 10 priced bets.
 - The Scans page's time estimate and the container CI job read texts of the Scan pages; a change to those texts changes them too.
 - The daily route-check workflow and the insurance pool were set up in October 2026.
