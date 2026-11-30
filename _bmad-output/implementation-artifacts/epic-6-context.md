@@ -32,7 +32,8 @@ For each Before-Cut-off Passer of a finished Scan, show what a follower copying 
 - The same data and Seed give identical results. At most 5 requests per second to Polymarket, through the one shared limiter. Tests run with sockets blocked.
 - The committed Sample Dataset stays under 50 MB as the test counts it, 50,000,000 bytes (42.8 MB before this epic, 45.1 MB with Story 6.5's prices) and is rebuilt by script from the raw capture, never by hand.
 - Committed prices for real Wallets (Edvard, 2026-11-30): only for the 4 the app prices in the offline Scan (at least 10 tested later bets: 0x0f4b0a, 0x29306d, 0x736483, 0xd3a6e5), the points inside their Copy Samples' windows at the default Seed, taken from the capture's own price files. Seven sampled bets have no captured price (the capture did not have their Markets as resolved) and are left out and counted; an eighth has prices with a hole and is left out at 1 and 5 minutes. The coin-flippers get no later bets or price paths and the steady sharp no price path, so offline the Random Group Check stays *Not enough data*.
-- If the old price route is gone when the real-data run is made, the Copy Test runs on the frozen 50-Wallet insurance pool, with its limits stated.
+- If the old price route is gone when the real-data run is made, the Copy Test runs on the frozen 50-Wallet insurance pool, with its limits stated. (Not needed: the run was made on 30 November 2026 on the old route. No code in the app reads the insurance pool.)
+- The real-data run (Story 6.6, 30 November 2026): the Copy Test of the live 200-Wallet Scan of Story 5.3, with the reporting rule fixed and pushed before the run. Copy Pool 110, 7 of 9 Passers in it, 16 of their 614 Markets shared, average Follower Return at 5 minutes 20.0%, 17 of 10,000 random groups did at least as well; reported in the README as not a verdict.
 
 ## Technical Decisions
 
