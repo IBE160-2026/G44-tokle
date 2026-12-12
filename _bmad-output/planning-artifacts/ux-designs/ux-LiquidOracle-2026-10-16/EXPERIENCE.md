@@ -82,6 +82,7 @@ Behaviour only; visuals are in `DESIGN.md` › Components, under the same names.
 |---|---|---|---|
 | Address field | S1 | Lookup | The visible label is "Wallet address". Enter or "Check wallet" submits. Leading and trailing spaces are removed. An empty or wrong-format address shows an error under the field and fetches nothing (FR-1); focus stays in the field. A valid address opens its Verdict page (`/wallet/0x…`), which does the fetching. |
 | Sample Wallets list | S1 | Lookup, Offline Mode only | The Sample Dataset's Wallets in two groups, *Real Wallets* (shortened addresses) and *Synthetic Wallets* (names such as "Sharp trader", tagged "synthetic"). One click opens the Verdict page. |
+| Lookup page picture | S1 | Lookup, from 1000 px wide | A still picture of an oracle in the sea behind the page: the night picture in the dark theme, the day picture in the light theme (Edvard, 2026-12-12; `DESIGN.md` has the rules). It is decoration only: it says nothing the page does not say in words, a screen reader does not read it, it never moves, and nothing on it can be clicked. The oracle is never behind the eyebrow, title or lede, and the whole staff with the logo shows in a maximised window on a laptop. No picture below 1000 px or in Windows High Contrast. |
 | Offline pill | S1 | Top bar, every page | Visible whenever Offline Mode is on. Text, not icon only. Not interactive. |
 | Theme toggle | S1 | Top bar, every page | One button named "Dark theme", pressed or not pressed. First visit: the dark theme (Edvard, 2026-11-20). A click switches at once and stores the choice in the browser; later visits use the stored choice. If storage is blocked, it still switches for the current page. |
 | Verdict card | S1 | Verdict page | The whole top block (layout in `DESIGN.md` › Layout & Spacing): eyebrow "Wallet analysis", the Verdict hero as the page's main heading, the odds phrase, the Flag (S3), the address card, the stats line, and the Exit PnL warning beside the stats when Exit PnL < 0 (FR-11). |
@@ -202,7 +203,7 @@ Breakpoints are the three in `DESIGN.md` (`bp-stack` 900 px, `bp-phone` 640 px, 
 | 400–639 px | Phone sizes: smaller Verdict and titles, short chart axis labels, the "Check wallet" button under the field; tables scroll sideways inside their card; the top bar's tools move to their own row. |
 | < 400 px | Smallest Verdict size; the chart's end labels are hidden. |
 
-No phone-specific design: the user is at a laptop (UJ-1, UJ-3), but nothing breaks on a narrow window.
+No phone-specific design: the user is at a laptop (UJ-1, UJ-3), but nothing breaks on a narrow window. The Lookup page picture is drawn from 1000 px wide (added 2026-12-12); that is not a fourth breakpoint, the layout is the same on both sides of it.
 
 ## Inspiration & Anti-patterns
 
