@@ -9,6 +9,8 @@ Course project in **IBE160 Programmering med KI** at Høgskolen i Molde, autumn 
 > **Status: stage 1 done (25 November 2026), and stage 2 done with one known exception (30 November 2026): the Copy Test's luck check fails one of its own planted checks, so the Copy Test gives no verdict.** Every stage 1 feature works, offline and live. Of stage 2, the Scan and the Hold-up Test work offline on the Sample Dataset, and the Hold-up Test has been run on a live Scan of 200 real Wallets (27 November 2026, after a 10-Wallet trial; result under *The Hold-up Test on a live Scan* below); the Copy Test has its page (29 November 2026): a finished Scan's *Copy Test* tab shows what a late follower of each passing Wallet would have made, and a Scan that finished without a Copy Test gets one from a *Run Copy Test* button. Offline it prices the two made-up Wallets built for it and, since 30 November 2026, four of the real Sample Wallets from recorded prices. Its luck check failed one of its own planted checks, so the page gives no verdict and no luck number. The Copy Test was run on that live Scan of 200 real Wallets on 30 November 2026; what it showed, and why it is not a verdict, is under *The Copy Test on a live Scan* (plan: [`_bmad-output/planning-artifacts/epics.md`](_bmad-output/planning-artifacts/epics.md)). **Stage 3 is parked and not built** (what it was and why: below the stage 2 list). All tests pass.
 >
 > **Note, 12 December 2026:** Polymarket has retired the price route that the live Copy Test used. The result reported below stands, but a new live Copy Test for a date that far back can no longer get its prices (see the end of *The Copy Test on a live Scan*). Offline, everything works as before.
+>
+> **Note, 12 December 2026 (2):** one change was made to the app after the code freeze of 1 December: the picture behind the start page, at Edvard's request. It changes how that one page looks and nothing else: no Verdict, number or text (plan: UX-DR16a in `epics.md` and `DESIGN.md`; log: [`docs/ai-logs/2026-12-12-homepage-picture.md`](docs/ai-logs/2026-12-12-homepage-picture.md)).
 
 What stage 1 does (FR-1 to FR-14 in the PRD):
 
@@ -75,6 +77,8 @@ The app starts in the dark theme. The round button at the top right switches to 
 - `progress.js`: while a live lookup fetches, it asks the app once a second whether the fetch is done, then shows the result in place and moves the keyboard focus to its heading. Without it, the page has a "Reload this page" link instead.
 - `scans.js`: on the Scans page, it updates the rough time estimate as you change the Number of Wallets, shows the "very few bets" warning as soon as you pick a recent Cut-off Date, and, while a Scan runs, moves the progress bar and counts in the tab title ("84/200 · Scan · LiquidOracle") once a second, telling a screen reader at most every 10%. Without it, the warning shows after you press "Start Scan" (press it again to start), and you reload the page to see how far a Scan got.
 - `tag-tip.js`: on a Watchlist, Esc hides the "Not fully read" tag's explanation while you point at or focus the tag. Without it, the explanation still shows on hover and focus, and a screen reader reads it with the tag.
+
+The start page has a still picture behind it: an oracle standing in the sea, a night picture in the dark theme and a day picture in the light theme. It shows in a window at least 1000 px wide, it stays clear of the text, and the page works the same without it. Edvard made both pictures with ChatGPT, so they are AI-generated images. They are two files in the app (`src/liquidoracle/web/static/img/`, about 150 kB each); nothing is loaded from the internet.
 
 The app runs only on your own computer (it listens on 127.0.0.1, not on the network).
 
@@ -361,7 +365,8 @@ GitHub Actions runs the tests on every push on Windows, macOS and Linux with Pyt
 
 ```text
 src/liquidoracle/   the app: __main__.py (commands), settings.py, records.py,
-                    web/ (pages, templates, CSS, the bundled IBM Plex Serif font under the SIL Open Font License),
+                    web/ (pages, templates, CSS, the bundled IBM Plex Serif font under the SIL Open Font License,
+                    the start page's two pictures),
                     services/ (workflows), core/ (pure maths), data/ (outside systems)
 tests/              automated tests; tests/browser/ drives Chrome or Edge, tests/online/ never runs in CI
 sample_data/        Sample Dataset: real/ (10 real Wallets), synthetic/, and the hand labels
