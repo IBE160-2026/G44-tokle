@@ -7,6 +7,8 @@ The app only reads public data. It never places orders, holds keys or touches a 
 Course project in **IBE160 Programmering med KI** at Høgskolen i Molde, autumn 2026. Group G44: Edvard Tokle.
 
 > **Status: stage 1 done (25 November 2026), and stage 2 done with one known exception (30 November 2026): the Copy Test's luck check fails one of its own planted checks, so the Copy Test gives no verdict.** Every stage 1 feature works, offline and live. Of stage 2, the Scan and the Hold-up Test work offline on the Sample Dataset, and the Hold-up Test has been run on a live Scan of 200 real Wallets (27 November 2026, after a 10-Wallet trial; result under *The Hold-up Test on a live Scan* below); the Copy Test has its page (29 November 2026): a finished Scan's *Copy Test* tab shows what a late follower of each passing Wallet would have made, and a Scan that finished without a Copy Test gets one from a *Run Copy Test* button. Offline it prices the two made-up Wallets built for it and, since 30 November 2026, four of the real Sample Wallets from recorded prices. Its luck check failed one of its own planted checks, so the page gives no verdict and no luck number. The Copy Test was run on that live Scan of 200 real Wallets on 30 November 2026; what it showed, and why it is not a verdict, is under *The Copy Test on a live Scan* (plan: [`_bmad-output/planning-artifacts/epics.md`](_bmad-output/planning-artifacts/epics.md)). **Stage 3 is parked and not built** (what it was and why: below the stage 2 list). All tests pass.
+>
+> **Note, 12 December 2026:** Polymarket has retired the price route that the live Copy Test used. The result reported below stands, but a new live Copy Test for a date that far back can no longer get its prices (see the end of *The Copy Test on a live Scan*). Offline, everything works as before.
 
 What stage 1 does (FR-1 to FR-14 in the PRD):
 
@@ -276,7 +278,7 @@ The run behind it:
 - **The Scan** is the one described under *The Hold-up Test on a live Scan*: 200 Wallets, 77 of 100 Markets used, 7 of the 200 Wallets not fully read.
 - **Who was priced:** 112 of the 200 Wallets: the 9 Passers and the 103 others with at least 10 tested bets after the date. The other 88 could never be in the Copy Pool, so no prices were fetched for them.
 - **Bets:** the 112 Wallets have 41,268 tested bets after the date, and 8,464 of them were sampled (66 Wallets have more than 100, so 100 were drawn for each). Priced: 8,421 at 1 minute, 8,180 at 5 minutes and 7,834 at 30 minutes. Left out because no price was recorded: 43, 284 and 630.
-- **Prices:** all from Polymarket's recorded one-minute price history, on the old route. 1,006,974 price points are stored, the trial's included. The plan's fallback for a route that no longer answers, a pool of 50 Wallets captured in October (FR-18c), was not needed, and the app has no code that reads it.
+- **Prices:** all from Polymarket's recorded one-minute price history, on the old route. 1,006,974 price points are stored, the trial's included. The plan's fallback for a route that no longer answers, a pool of 50 Wallets captured in October (FR-18c), was not needed, and the app has no code that reads it. Polymarket retired that route in December 2026: see the end of this section.
 - **Time:** 12:47 to 13:14, 26 minutes 42 seconds in one run. Polymarket did not stop it. The progress bar counted 8,240 price requests, a count that includes the ones the trial had already stored. The button had said "up to about 10,000", about 35 minutes.
 - **The trial before it** (the Copy Test of the 10-Wallet trial Scan, which has no Passers, run to see that button, job and page worked on live data): 546 price requests in 1 minute 51 seconds, no stop; *Not enough data*, "No Passer has enough priced bets after the Cut-off Date.", a Copy Pool of 5 Wallets with no Passer in it. The button had said "up to about 500", so its estimate is not a ceiling.
 - **Kept:** the Scan with its Copy Test is in the author's `instance/live.db`, which is never committed; a copy with a SHA-256 checksum is kept outside the repository (the checksum is in the story's spec, [`spec-6-6-real-data-reported-either-way.md`](_bmad-output/implementation-artifacts/spec-6-6-real-data-reported-either-way.md)). The script that read the numbers is outside the repository too; what it printed is in [`docs/ai-logs/2026-11-30-story-6-6.md`](docs/ai-logs/2026-11-30-story-6-6.md).
@@ -295,6 +297,19 @@ What this result can and cannot tell you:
 - It is not financial advice.
 
 To run it yourself: make a Scan as described under *The Hold-up Test on a live Scan*. A new Scan runs the Copy Test as its last step; a Scan that finished without one has the *Run Copy Test* button on its *Copy Test* tab (see *The Copy Test page*). Polymarket's data changes, so your numbers will not match these exactly.
+
+**Since December 2026 the Copy Test part of that no longer works for a date like this one.** Polymarket retired the old price route. The project's daily check of it reported a changed answer on 10 December 2026, and on 12 December the route answered "CLOB price history has been retired" (HTTP 410). The app then asks the replacement route, as the plan says it should, and that route gave no prices for 1 July 2025 when it was asked through the app's own client on 12 December (one request). The rest of a Scan does not use the price route. So a new Scan with a Cut-off Date that far back has no prices for its Copy Test; no such Scan was run to see what the page then shows. The plan's fallback, the captured pool of 50 Wallets, has no code that reads it, and the code has been frozen since 1 December 2026. The numbers above are from the run of 30 November, and its prices are kept. In Offline Mode the Copy Test reads the Sample Dataset's recorded prices and is not affected.
+
+## Known small faults
+
+Found in code reviews or while running the app, and not fixed before the code freeze on 1 December 2026. None of them changes a Verdict or a number.
+
+- **Two Wallet counts for the offline Scan.** *Your Scans* says the Sample Dataset's Scan has 1,018 Wallets, and its Watchlist says "Scan of 1,012". The first counts every Sample Wallet; six of them (four small Synthetic Wallets and two real Wallets kept for lookup only) can never be found by a Scan.
+- **A very large Scan number in the address** (2^63 or more, for example `/scans/9223372036854775808/watchlist`) gives the error page, not *Page not found*. Nothing is stored or shown wrongly.
+- **While a Copy Test started from the button runs**, the box on the Scans page reads "A Copy Test is running (Copy Test)" until the first price is counted, and the browser tab's title still says "Scan".
+- **"Wallets not fully read" on the Hold-up Test's two cards has no explanation there.** It means what the Watchlist's "Not fully read" tag says: the app did not read all of that Wallet's bets.
+
+One rule was never decided: **Own Fees on shares that were later sold count in full.** The app subtracts the fee on every buy of a bet, also on the part sold before the Market resolved, while the profit on that sold part is in Exit PnL, not Real PnL. For 0x091596 that is $636.90 of its $1,087.34 in fees. The independent Real PnL calculation in the tests reads the definition the same way, so the two agree; whether the definition should mean this was left open (Story 2.7).
 
 ## Settings and keys
 
