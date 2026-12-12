@@ -90,7 +90,9 @@ The AI showed him the page, screenshots at laptop sizes and a summary before any
 
 Edvard: "looks sick, keep the 1000 n keep the smaller one on the small laptop. close that point in the list, then commit n push."
 
-So both of the AI's choices stand, now as his decisions. `DESIGN.md` and the UX memlog say so, and the open line about the limit is closed. The other open line stays: the picture was tried in Chrome only.
+So both of the AI's choices stand, now as his decisions. `DESIGN.md` and the UX memlog say so, and the open line about the limit is closed.
+
+The other open line said that the picture was tried in Chrome only, and not in a window with a visible scroll bar. After the push the AI told him it was still open. Edvard: "close it as a known limit, n put the test result in the log in the same commit." It is closed as a known limit, not as done: nothing more was tried. `docs/accessibility-check.md` keeps the sentence under *Not checked*.
 
 ## 10. Commits
 
@@ -101,7 +103,12 @@ Made after Edvard's "commit n push", each staged by exact path, the plan first:
 | 99b9c71 | Plan: UX-DR16a in `epics.md`, `DESIGN.md`, `EXPERIENCE.md`, the UX memlog, his reference image |
 | c43b291 | The Lookup page: the class, the CSS, the two pictures, the tests |
 | 94a09f4 | README and the accessibility note |
-| (this commit) | This log |
-| (the next one) | The session log and the open-points list |
+| 836b45c | This log |
+| 73de467 | The session log and the open-points list |
+| (this commit) | The CI result below, and the last open line closed as a known limit |
 
-The result of the branch's CI run is not in this log: it starts when the branch is pushed.
+## 11. The CI run
+
+The branch was pushed at 73de467. GitHub Actions run 48974933514 (the push run) ended "success" on its first attempt, with all nine jobs green, read job by job from GitHub's API: the six test jobs (Windows, macOS and Linux, each with Python 3.12 and 3.14), the README commands job, and the two Docker jobs (x86 and ARM), which build the image with the two new pictures in it. The browser tests run in the six test jobs, so the 19 new browser cases passed in Chrome on all three systems.
+
+Not in this log: the run of this last commit, and the pull request's own run. Only text changes after 73de467.
