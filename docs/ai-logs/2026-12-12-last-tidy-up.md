@@ -4,7 +4,7 @@
 - **Student**: Edvard Tokle (G44).
 - **What this covers**: branch `last-tidy-up`, made from `main` (e6e0013, PR #56). The repository locks on 15 December. The code has been frozen since 1 December, so this session changes text only: the open-points list, the plan documents, the README and one document under `docs/`.
 - **Result**:
-  - The 49 open points in `.logs/edvard-tokle/issues.md` are sorted. 42 are closed, each with a note saying what really happened ("not done" where it was not done). 7 lines about unexplained CI failures stay open until this branch's own CI run is in.
+  - The 49 open points in `.logs/edvard-tokle/issues.md` are sorted and closed, each with a note saying what really happened ("not done" where it was not done, "not explained" for 7 lines about earlier CI failures, closed after this branch's own CI run).
   - Found on the way: Polymarket has retired the price route the live Copy Test used. The README, the PRD and the architecture now say so, with what was checked and what was not.
   - The PRD was read from top to bottom next to the app. Nine places were out of date and are corrected, each with its date; the rest matched.
   - The README has a new section, *Known small faults*.
@@ -81,6 +81,7 @@ In the other plan documents: `epics.md` gave two page addresses without the Scan
 
 - Full test suite after the edits (some tests read these documents): 2,041 passed, 4 deselected, none failed (469 s, Windows 11). The same count as before the session.
 - `git diff main --stat -- src tests pyproject.toml uv.lock Dockerfile .github` is empty.
+- CI on the pushed branch: runs 48956942540 (push) and 48957333465 (pull request) of d6b1b29, 9 of 9 jobs green on the first try in both (six test jobs, the README commands job and the two Docker jobs).
 
 ## 8. Commits
 
@@ -91,8 +92,9 @@ The AI showed Edvard a summary of every change, with three things to look at: wh
 | a0ee05b | Plan: the PRD read against the app, the retired price route, stage 3 marks in `epics.md`, the architecture and EXPERIENCE.md, the decision log and three memlogs |
 | 0f69078 | README: the retired price route, and *Known small faults* |
 | f6c7049 | Docs: the accessibility check names the stage 2 pages' browser tests |
-| (this commit) | This log |
-| (next) | Session log and the open-points list |
+| e247f76 | This log |
+| d6b1b29 | Session log and the open-points list (42 closed) |
+| (after CI, shown to Edvard first) | The last 7 lines closed as "not explained" or "not confirmed", and the CI result written into the logs |
 
 Each was staged by exact path. The two untracked `validation-report.html` files stay out.
 
@@ -102,5 +104,6 @@ Each was staged by exact path. The two untracked `validation-report.html` files 
 - **One of its own requests went to the wrong host** (the replacement route lives on another host than the old one), so a 404 it got meant nothing. The app's own client, asked afterwards, settled it.
 - **A first wording about the teacher's two questions claimed more than the AI had checked.** It was reworded to what the repository itself shows.
 - **It appended text with the wrong line endings** to one document and corrected it before anything was committed.
-- **Left open on purpose:** the 7 lines about CI failures whose failing test was never identified. They are closed, as "not explained", when this branch's CI run is in.
+- **Never explained:** 7 lines about earlier CI failures and single local failures whose cause was not found (the CI logs need a sign-in). The AI left them open until this branch's CI run was in, then closed them as "ikke forklart" or "ikke bekreftet", not as fixed. The list now has no open line.
+- **Its first closing note for those 7 lines was wrong for two of them and too strong for all.** It said "the failing test was never identified" on two lines where the tests had been found and rewritten, and "every test run since 30 November has been green", though one run that day had a macOS job cancelled. The AI caught both when it printed the lines for Edvard, before anything was committed.
 - **Not done, by Edvard's decisions or the freeze:** everything listed as "ikke gjort" in the open-points list, among them the Random Group Check's change for shared Markets, the fallback pool's code, and the favicon ring.
