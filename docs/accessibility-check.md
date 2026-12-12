@@ -75,6 +75,23 @@ The checklist above was walked on the stage 1 pages. The pages that stage 2 adde
 
 They run with everything else in `uv run pytest` and on CI. This section does not claim that the 12 items were walked on these pages, and the limits below hold for them too.
 
+## The Lookup page picture (added 12 December 2026)
+
+On 12 December 2026 the Lookup page got a still picture behind it (UX-DR16a; an oracle in the sea, the night picture in the dark theme and the day picture in the light theme). It is decoration: a CSS background with no text alternative, so the accessibility tree and everything the 12 items read are unchanged. The checklist tests were run again with it and pass. What the picture could harm is the contrast of the three texts that stand on it and not on a card: the eyebrow, the title and the lede.
+
+- **Where the oracle is:** `tests/browser/test_pages.py`, the three `test_ux_dr16a_...` tests (19 cases). In windows from 1000 × 700 to 1920 × 945 px the head, staff and ring are at least 8 px to the right of the text column, the open hand is below the address card, and the ring starts under the top bar. Below 1000 px, in Windows High Contrast and on every other page there is no picture. Planted breaks: each of the three size rules changed, the picture shown from 900 px, the day picture removed, the picture kept in forced colours; each failed at least one test.
+- **Contrast, measured once by a script outside the repository** (not a test): the page was drawn in Chrome with the three texts made see-through, at 15 window sizes from 1000 × 700 to 3440 × 1300 px, in both themes, with and without the Sample Wallets list, and every pixel behind each text's box was compared with the text's colour.
+
+| Text | Light theme, lowest | Dark theme, lowest leaving out the stars | Dark theme, one pixel of a star |
+| --- | --- | --- | --- |
+| Eyebrow (muted, 13 px) | 5.64:1 | 8.06:1 | 2.27:1 |
+| Title (ink, 52 px) | 15.79:1 | 15.67:1 | 3.29:1 |
+| Lede (muted, 21 px) | 5.64:1 | 8.06:1 | 1.05:1 |
+
+WCAG 2.1 AA asks 4.5:1 for these sizes (3:1 for the title). The light theme meets it at every pixel. In the dark theme the night sky has stars: single bright dots of a pixel or two, fewer than 1 in 1,000 of the pixels behind a text. Away from the stars the lowest is 8.06:1; on a star's own pixel it falls below the limit. A star is much smaller than a letter's stroke, so no letter loses its shape, but this is a judgement, not a measurement that passes. The cards on the picture are solid, so the text inside them has the contrast it always had.
+
+**Not checked:** the picture with a real screen reader or a screen magnifier, browsers other than Chrome, and a window with a visible scroll bar (the test browser has none; by arithmetic a 15 px scroll bar takes about 8 of the 24 px between the oracle's head and the text column).
+
 ## What these tests cannot prove
 
 - **The words NVDA itself speaks.** No screen reader runs in the tests. They read the accessibility tree Chrome builds, which is what NVDA, JAWS and Narrator read from. How a screen reader words it ("toggle button", "pressed", "clickable") and in what order it speaks the name, role and state is up to the screen reader.

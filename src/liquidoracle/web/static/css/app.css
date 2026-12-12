@@ -208,6 +208,35 @@ h1.page-title-small { font-size: 36px; line-height: 1.12; }
 }
 .list-note { margin: 10px 0 0; font-size: 14px; color: var(--ink-muted); }
 
+/* Lookup page picture (UX-DR16a; Edvard, 2026-12-12): a still picture of an oracle standing in the sea, behind the
+   Lookup page only. The night picture in the dark theme, the day picture in the light theme. It is pinned to the
+   window's bottom right corner and stays there when the page scrolls. Below 1000 px there is no picture: there the
+   oracle would have to be smaller than a thumbnail to stay clear of the text. Nothing in the layout changes at
+   1000 px, so it is not a fourth layout breakpoint (UX-DR1). */
+@media (min-width: 1000px) {
+  main:has(.lookup)::before {
+    /* How wide the picture is drawn: the smallest of three widths.
+       1. The window's height: the picture fills the window under the top bar, and everything from the ring on the
+          staff down to the sea still shows (3% of the picture is cut at the top, 12% at the bottom).
+       2. The window's width: the oracle's head, staff and ring (the right 23% of the picture) stay 24 px to the
+          right of the 720 px text column in the middle of the page.
+       3. A low window: the open hand (halfway down the picture) stays below the address card. */
+    --picture-width: min(calc((100vh - var(--top-bar-height) - 1px) * 2.09), calc(214.6vw - 1648px), calc((100vh - 465px) * 4.855));
+    --picture-below: calc(var(--picture-width) * -.0675);  /* the 12% of the sea that sits under the window's edge */
+    content: ""; position: fixed; inset: 0; z-index: -1;
+    /* No visible edge: where the night sky is darker than the page it takes the page's colour (lighten; the day
+       sky already has it), and the left and top edges fade out (a mask, the one place a fade is used). */
+    background: var(--surface) url("../img/home-night.webp") no-repeat right 0 bottom var(--picture-below) / var(--picture-width) auto;
+    background-blend-mode: lighten;
+    mask-image: linear-gradient(to right, transparent, #000 18%), linear-gradient(transparent, #000 4%);
+    mask-size: var(--picture-width) 100%, 100% calc(var(--picture-width) * .5628);
+    mask-position: right top, right 0 bottom var(--picture-below);
+    mask-repeat: no-repeat; mask-composite: intersect;
+  }
+  :root[data-theme="light"] main:has(.lookup)::before { background-image: url("../img/home-day.webp"); background-blend-mode: normal; }
+}
+@media (forced-colors: active) { main:has(.lookup)::before { display: none; } }  /* Windows High Contrast: plain page */
+
 /* Verdict card (UX-DR20) */
 main:has(.verdict-card) { padding-top: var(--space-7); }
 .verdict-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 460px); gap: var(--space-5) var(--space-7); align-items: start; }
