@@ -64,6 +64,17 @@ Planted breaks: a visible theme toggle fails 12 of these tests; a POST form fail
 
 No other check failed. No source file needed a fix for these tests.
 
+## The stage 2 pages (added 12 December 2026)
+
+The checklist above was walked on the stage 1 pages. The pages that stage 2 added were not walked through the same 12 items. Each has browser tests of its own, written with its story:
+
+- **Scans page:** `tests/browser/test_scans_script.py` (4 tests). The live time estimate and warning, and the page following a running Scan (UX-DR30, UX-DR32; Story 4.4).
+- **Watchlist:** `tests/browser/test_watchlist_page.py` (7 tests). The "Not fully read" tooltip by pointer, keyboard and Esc, the whole-row link, and the layout at phone widths (UX-DR10, UX-DR33, UX-DR34, UX-DR37, WCAG 1.4.13; Story 4.5).
+- **Hold-up Test page:** `tests/browser/test_holdup_cards.py` (8 tests). The two cards side by side only from 900 px, no sideways scroll at phone widths, the Scan tabs by keyboard, forced colours, and the page with JavaScript off (Story 5.2).
+- **Copy Test page:** `tests/browser/test_copytest_tab.py` (9 tests). No sideways page scroll with its wide table, the three Scan tabs by keyboard, the *Run Copy Test* button with and without JavaScript, forced colours, and a row opening its Verdict (Story 6.4).
+
+They run with everything else in `uv run pytest` and on CI. This section does not claim that the 12 items were walked on these pages, and the limits below hold for them too.
+
 ## What these tests cannot prove
 
 - **The words NVDA itself speaks.** No screen reader runs in the tests. They read the accessibility tree Chrome builds, which is what NVDA, JAWS and Narrator read from. How a screen reader words it ("toggle button", "pressed", "clickable") and in what order it speaks the name, role and state is up to the screen reader.
