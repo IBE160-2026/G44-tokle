@@ -322,6 +322,26 @@ def test_ux_dr16_lookup_page(offline: FlaskClient) -> None:
     assert '<button class="btn-primary" type="submit">Check wallet</button>' in page
 
 
+def test_ux_dr16a_lookup_page_picture(offline: FlaskClient) -> None:
+    """UX-DR16a (Edvard, 2026-12-12): only the Lookup page is marked for the picture; the stylesheet draws it
+    from 1000 px, the night picture by default and the day picture in the light theme, and not in forced
+    colours; both pictures are WebP files served by the app (UX-DR3: nothing from the internet) and small."""
+    marked = '<div class="narrow lookup">'
+    assert marked in html(offline, "/") and marked in html(offline, "/?address=abc")
+    for url in (f"/wallet/{SHARP}", f"/wallet/{THIN}", "/scans", "/no-such-page"):
+        assert not re.search(r'class="[^"]*\blookup\b', offline.get(url).get_data(as_text=True)), url
+    css = (WEB / "static" / "css" / "app.css").read_text(encoding="utf-8")
+    block = re.search(r"@media \(min-width: 1000px\) \{\n(.*?)\n\}", css, re.S).group(1)
+    assert "main:has(.lookup)::before {" in block and 'url("../img/home-night.webp")' in block
+    assert ':root[data-theme="light"] main:has(.lookup)::before { background-image: url("../img/home-day.webp");' in block
+    assert css.count("home-night.webp") == 1 and css.count("home-day.webp") == 1, "a picture outside the 1000 px block"
+    assert "@media (forced-colors: active) { main:has(.lookup)::before { display: none; } }" in css
+    for name in ("home-night.webp", "home-day.webp"):
+        response = offline.get(f"/static/img/{name}")
+        assert response.status_code == 200 and response.data[:4] == b"RIFF" and response.data[8:12] == b"WEBP", name
+        assert len(response.data) < 200_000, name  # the day picture came as a 1.7 MB PNG
+
+
 @pytest.mark.parametrize(
     ("raw", "sentence"),
     [

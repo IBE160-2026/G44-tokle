@@ -8,6 +8,8 @@ reaches the network either (AD-17) and nothing is loaded from the internet (UX-D
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from pages import MAC_CHROME, MAC_SAFARI, NO_CLIPBOARD, REFUSE, assert_no_sideways_scroll, box, style
 from playwright.sync_api import expect
@@ -55,6 +57,70 @@ def test_ux_dr10_no_sideways_scroll_in_the_light_theme(make_page, path: str, wid
     page = make_page(path, width, theme="light")
     assert page.evaluate("() => document.documentElement.getAttribute('data-theme')") == "light"
     assert_no_sideways_scroll(page, f"{path} at {width} px, light")
+
+
+# The Lookup page picture (UX-DR16a; Edvard, 2026-12-12). Where things are in both pictures, measured on the files,
+# as parts of the picture's height or width: the top of the ring's glow, the foot of the staff at the water, the
+# top of the open hand, and the left edge of the wreath on the head.
+PICTURE_HEIGHT = 941 / 1672  # of its width
+RING_TOP, STAFF_FOOT, HAND_TOP, HEAD_LEFT = 52 / 941, 740 / 941, 484 / 941, 1282 / 1672
+LAPTOPS = [(1366, 650), (1536, 730), (1440, 790), (1920, 945)]  # the page area of a maximised browser on laptop screens
+SMALLER = [(1000, 700), (1100, 700), (1100, 900), (1200, 700), (1280, 650), (1366, 620)]
+
+
+def picture(page) -> dict | None:
+    """Where the Lookup page picture is drawn (x, y, width, height, and its file's name), or None when the page
+    draws none. It is a background pinned to the window's bottom right, so its place follows from its drawn width
+    and from how far its lower edge sits under the window's edge."""
+    drawn = page.evaluate(
+        "() => { const s = getComputedStyle(document.querySelector('main'), '::before');"
+        " return { content: s.content, display: s.display, image: s.backgroundImage, size: s.backgroundSize,"
+        " position: s.backgroundPosition, wide: document.documentElement.clientWidth, high: window.innerHeight }; }"
+    )
+    if drawn["content"] == "none" or drawn["display"] == "none":
+        return None
+    width = float(re.fullmatch(r"([\d.]+)px auto", drawn["size"]).group(1))
+    below = float(re.fullmatch(r"100% calc\(100% \+ ([\d.]+)px\)", drawn["position"]).group(1))
+    height = width * PICTURE_HEIGHT
+    return {"x": drawn["wide"] - width, "y": drawn["high"] + below - height, "width": width, "height": height,
+            "file": re.search(r"/static/img/([\w-]+\.webp)", drawn["image"]).group(1)}
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize(("width", "height"), LAPTOPS)
+def test_ux_dr16a_the_whole_staff_with_the_logo_shows_on_a_laptop(make_page, width: int, height: int, theme: str) -> None:
+    """UX-DR16a: in a maximised window on a laptop the ring with the logo starts under the top bar and the staff
+    is seen down to the water, in both themes, each with its own picture."""
+    page = make_page("/", width, height, theme=theme)
+    drawn = picture(page)
+    assert drawn is not None and drawn["file"] == ("home-day.webp" if theme == "light" else "home-night.webp")
+    bar = box(page, ".topbar")
+    assert drawn["y"] + RING_TOP * drawn["height"] >= bar["y"] + bar["height"], "the ring is behind the top bar"
+    assert drawn["y"] + STAFF_FOOT * drawn["height"] <= height - 8, "the staff's foot is under the window's edge"
+    assert drawn["height"] >= 0.6 * height, "the oracle is small on a laptop"
+
+
+@pytest.mark.parametrize(("width", "height"), LAPTOPS + SMALLER)
+def test_ux_dr16a_the_oracle_is_never_behind_the_words(make_page, width: int, height: int) -> None:
+    """UX-DR16a: in every window from 1000 px the oracle's head, staff and ring stand to the right of the text
+    column, and its open hand, which reaches in under the column, is below the address card. The staff with the
+    logo still shows whole."""
+    page = make_page("/", width, height)
+    drawn = picture(page)
+    assert drawn is not None
+    column, card, bar = box(page, ".lookup"), box(page, "form.card"), box(page, ".topbar")
+    assert drawn["x"] + HEAD_LEFT * drawn["width"] >= column["x"] + column["width"] + 8, "the head is behind the text column"
+    assert drawn["y"] + HAND_TOP * drawn["height"] >= card["y"] + card["height"], "the hand is behind the address card"
+    assert drawn["y"] + RING_TOP * drawn["height"] >= bar["y"] + bar["height"]
+    assert drawn["y"] + STAFF_FOOT * drawn["height"] <= height - 8
+
+
+def test_ux_dr16a_where_there_is_no_picture(make_page) -> None:
+    """UX-DR16a: no picture below 1000 px, none in Windows High Contrast, and none on any other page."""
+    assert picture(make_page("/", 1000, 700)) is not None
+    assert picture(make_page("/", 999, 700)) is None
+    assert picture(make_page("/", 1366, 650, forced_colors="active")) is None
+    assert picture(make_page(f"/wallet/{SHARP}", 1366, 650)) is None
 
 
 @pytest.mark.parametrize("width", [900, 1280])
