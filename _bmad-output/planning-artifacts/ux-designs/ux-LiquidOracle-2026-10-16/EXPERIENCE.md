@@ -2,14 +2,14 @@
 name: LiquidOracle
 status: final
 created: 2026-10-16
-updated: 2026-11-05
+updated: 2026-12-12
 sources:
   - _bmad-output/planning-artifacts/prds/prd-LiquidOracle-2026-10-12/prd.md
 ---
 
 # LiquidOracle: Experience Spine
 
-How the app works: pages, navigation, states, wording and accessibility. How it looks is in `DESIGN.md`. Terms (Wallet, Verdict, Real PnL, Cut-off Date …) are used as defined in PRD §3; the few on-screen words that differ are mapped in *Voice and Tone*. Component names are the same as in `DESIGN.md` › Components. Stage marks: **S1**, **S2**, **S3** = stage 1, 2, 3 (PRD §6.1). Each stage must work on its own, so a page or element marked S2 or S3 is simply absent until that stage is built.
+How the app works: pages, navigation, states, wording and accessibility. How it looks is in `DESIGN.md`. Terms (Wallet, Verdict, Real PnL, Cut-off Date …) are used as defined in PRD §3; the few on-screen words that differ are mapped in *Voice and Tone*. Component names are the same as in `DESIGN.md` › Components. Stage marks: **S1**, **S2**, **S3** = stage 1, 2, 3 (PRD §6.1). Each stage must work on its own, so a page or element marked S2 or S3 is simply absent until that stage is built. **S3 is parked and not built** (Edvard, 2026-11-20 and 2026-11-30; PRD §6.1): everything marked S3 below, and Flow 5, is kept as designed, for a later version, and is not in the app. (Marked here 2026-12-12.)
 
 ## Foundation
 
@@ -258,7 +258,7 @@ Edge: the address has never traded on Polymarket. The page says "No Polymarket h
 7. He clicks one of the 2 Wallets. Its Verdict page opens, with "← Back to Copy Test (Cut-off Date 1 June 2026)" at the top.
 8. **Climax:** He returns and keeps only the 5 forecasters on his list, knowing which numbers were tested against luck and which were not.
 
-### Flow 5: Jonas sees where the edge is (UJ-5, S3)
+### Flow 5: Jonas sees where the edge is (UJ-5, S3: parked, not built)
 
 1. Jonas opens a Wallet with 352 resolved bets.
 2. Directly under the Verdict card is a 45-word Explanation; further down, the Domain table: crypto *Skilled (high confidence)* on 180 bets, sports *No evidence of skill* on 150, politics *Not enough data* on 22.
@@ -268,5 +268,5 @@ Edge: the address has never traded on Polymarket. The page says "No Polymarket h
 ## Open Questions for UX
 
 1. ~~The mechanism for setting Offline Mode and Mock LLM Mode at start~~ **Settled in architecture (2026-10-21):** a start-command flag or the same setting in `.env` (see *Modes* above).
-2. The Sample Dataset's default Cut-off Date (used by the offline Scan): set after the data spike (PRD §9 Q6). Edvard picks it in the next session, with the 10 real Wallets (2026-10-21).
+2. ~~The Sample Dataset's default Cut-off Date (used by the offline Scan)~~ **Settled (Edvard, 2026-10-23):** 1 July 2025 (PRD §9 Q6, FR-12). (Struck here 2026-12-12; it had still read as open.)
 3. ~~The Number of Wallets range (10 to 500) and the "very few bets after this date" threshold~~ **Settled (Edvard, 2026-10-24):** the range stays 10 to 500, with a rough time estimate on the form instead of a lower limit; the warning shows when the Cut-off Date is less than 90 days ago.

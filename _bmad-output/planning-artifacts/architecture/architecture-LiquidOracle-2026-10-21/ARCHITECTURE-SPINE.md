@@ -43,7 +43,7 @@ flowchart TD
   web --> records
   data --> PM[(Polymarket Data API v2, Gamma, price history)]
   data --> DB[(SQLite file)]
-  data --> LLM[(Anthropic API)]
+  data --> LLM[("Anthropic API (stage 3, parked: not built)")]
 ```
 
 Arrows are the only allowed imports. `core` imports only `records`, the standard library and numpy.
@@ -64,7 +64,7 @@ Arrows are the only allowed imports. `core` imports only `records`, the standard
   - Only `data/polymarket.py` calls Polymarket, with GET requests to public endpoints and no keys. It uses Data API v2, Gamma and the price-history routes (AD-24), never Data API v1.
   - It returns `records` types. Nothing above `data/` sees raw JSON.
   - A cursor walk sends identical parameters on every page, and a test enforces this.
-  - Only `data/model.py` calls the language model.
+  - Only `data/model.py` calls the language model. (Stage 3, parked: `data/model.py` was never written; see the note under the Stack table. Marked here 2026-12-12.)
 
 ### AD-3 — One shared, locked rate limiter; errors are classified [ADOPTED]
 
@@ -339,6 +339,7 @@ Arrows are the only allowed imports. `core` imports only `records`, the standard
   - Online, a buy with no 1-minute price is left out of that Copy Delay and counted (FR-18).
   - **Daily route check** (Edvard, 2026-10-24): a scheduled GitHub Actions workflow makes one plain GET a day to the old route, with no keys, for a fixed resolved token and window, and classifies the answer (one-minute points, coarser points, no points, or an error after retries). It alerts only when the classification changes from the last run. If the course organisation blocks Actions, a local scheduled task runs the same check, and how this was found out is logged.
   - **Insurance pool** (Edvard, 2026-10-24): 50 Wallets for the default Cut-off Date, picked by a rule committed before the run (`spike/INSURANCE-RULE.md`), with every buy fill's price window in their first 2,000 after-part Positions, captured while the old route answers and kept outside the repository. If the old route is gone when the real-data Copy Test runs, the Copy Test runs on this frozen pool as a reduced test, with its limits stated (PRD FR-18).
+- **Status (2026-12-12): the CLOB route is retired.** The daily check reported a changed answer on 10 December 2026, and on 12 December the route answered HTTP 410, "CLOB price history has been retired". Asked that day for the check's hour on 1 July 2025, the client did what the rule above says: it left the old route and asked `/v2/prices-history`, which gave no points. So a new live Scan with a Cut-off Date that far back gets no Copy Test prices; the prices of the run of 30 November are kept in the author's database, and the Sample Dataset's are committed. The insurance pool was captured, but no code reads it (PRD FR-18c). Nothing in the code is changed: it has been frozen since 1 December.
 
 ### AD-25 — Number phrases have one home
 
@@ -397,9 +398,9 @@ G44-tokle/
     settings.py        # frozen settings (AD-13)
     records.py         # shared record types (AD-1)
     web/               # Flask app factory, routes, templates/, static/{css,js,fonts}/
-    services/          # lookup, scan (with the Hold-up and Copy phases), holdup (its page, Story 5.2), prices, copytest (its page, Story 6.4), jobs (worker), explanation check
-    core/              # positions, skilltest, holdup, copytest, flags, phrases (pure)
-    data/              # polymarket.py, offline.py, store.py, schema.sql, model.py, synthetic.py, sample_json.py
+    services/          # lookup, scan (with the Hold-up and Copy phases), holdup (its page, Story 5.2), prices, copytest (its page, Story 6.4), jobs (worker), explanation check (stage 3, parked: not written)
+    core/              # positions, skilltest, holdup, copytest, flags (stage 3, parked: not written), phrases (pure)
+    data/              # polymarket.py, offline.py, store.py, schema.sql, model.py (stage 3, parked: not written), synthetic.py, sample_json.py
   sample_data/         # Sample Dataset JSON + FR-19 hand labels (AD-14, AD-16)
   tests/               # unit, architecture rules; tests/online/ never runs in CI
   spike/               # data spike and architecture probes (historical, not imported)
@@ -415,10 +416,10 @@ flowchart LR
   F --> S[(instance/live.db or instance/offline.db, git-ignored)]
   W --> S
   W -->|"live mode only"| P[Polymarket public APIs]
-  W -->|"live mode, key set"| A[Anthropic API]
+  W -->|"live mode, key set"| A["Anthropic API (stage 3, parked: not built)"]
 ```
 
-Deployment: local only, one user, nothing hosted (PRD s8). Secrets: `ANTHROPIC_API_KEY` in `.env`, never committed.
+Deployment: local only, one user, nothing hosted (PRD s8). Secrets: `ANTHROPIC_API_KEY` in `.env`, never committed. The key belongs to stage 3 (parked): the setting is read and nothing uses it, so the app needs no key today.
 
 The container way to start (Story 9.1) puts one hop in front of the same picture: the browser opens `http://127.0.0.1:8044`, Docker passes that to port 8080 of the container, and the forwarder there passes it to the Flask app on 127.0.0.1:8044 (AD-23). The databases are in `/app/instance` inside the container, or in a Docker volume when the reader asks for one. The image holds no `.env`; a reader who needs one mounts their own file at `/app/.env`.
 
@@ -461,14 +462,16 @@ erDiagram
 
 ## Deferred
 
+The notes in bold were added on 2026-12-12, in the last tidy-up, where the logs or the code show what became of a row. Rows without one stand as written.
+
 | Deferred | Why it can wait |
 | --- | --- |
 | Rebuilding the true entry price of split, merge and conversion Positions | Needs every trade row; left out and counted instead (AD-11). |
-| Table columns in `schema.sql` | The first story that stores each entity defines them, within AD-6, AD-10 and AD-19. |
+| Table columns in `schema.sql` | The first story that stores each entity defines them, within AD-6, AD-10 and AD-19. **Done** story by story; the schema is at version 10 since Story 6.3. |
 | Ladder detection (AD-20) | Slipped in Story 2.4: needs question-text parsing; ladders are counted in the measured share instead. |
 | Whether the v2 activity cursor has a depth cap | Untested; `ACTIVITY_ROW_CAP` and AD-11 cover a capped read. |
-| A Market-anchored read with `sort_by=TIMESTAMP` | The probes used the default sort; the first data story checks one. |
-| `/v2/resolutions` as a fallback for Gamma resolution times | Not yet compared with Gamma; only needed if Gamma fails. |
-| Size gaps on v2 | Re-measured while building the Sample Dataset (AD-11). |
-| Tag rules and templates for Mock LLM Mode | Story-level content within AD-16. |
+| A Market-anchored read with `sort_by=TIMESTAMP` | The probes used the default sort; the first data story checks one. **Settled:** the app reads a Market's lists with `sort_by=TIMESTAMP`, oldest first (AD-9). |
+| `/v2/resolutions` as a fallback for Gamma resolution times | Not yet compared with Gamma; only needed if Gamma fails. **Not built:** nothing in the app calls it. |
+| Size gaps on v2 | Re-measured while building the Sample Dataset (AD-11). **As built:** each real Wallet's count of Positions left out for a share gap is in `docs/real-wallets.md` (Story 2.6). |
+| Tag rules and templates for Mock LLM Mode | Story-level content within AD-16. **Stage 3, parked:** not written. |
 | Hosting, accounts, login | Out of scope (PRD s5, s8). |

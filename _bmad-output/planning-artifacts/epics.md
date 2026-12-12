@@ -58,7 +58,7 @@ Requirement IDs are the PRD's own (FR-1 to FR-24; FR-15 keeps its old number and
 - FR-18b (S2): Random Group Check at the Main Copy Delay (5 min): Passers' average Follower Return against 10,000 random groups from the Copy Pool; Copy p-value and Copy Verdict; *Not enough data* with no Passer in the Pool or fewer than 1,000 `[ASSUMPTION]` groups; only 5 min gives a Copy Verdict; "no random group did as well in 10,000 draws" wording; shared-Markets count shown. Checks: planted 10 forecasters + 100 coin-flippers p < 0.01; 1,000 planted coin-flipper Scans p < 0.05 in at most 7%; shared-Markets gate (10 Passers × 40 shared Markets ≤ 7%); Pool of 6 with 3 Passers shows *Not enough data*; same Seed same p.
 - FR-18c (S2): Price history and fallback. One-minute prices only, never silently coarser, kept for good; the source checked daily; if one-minute prices for the default date are gone at the real-data run, the frozen 50-Wallet insurance pool is used, with its limits stated.
 
-**Stage 3: Domains, Flags, Explanations**
+**Stage 3: Domains, Flags, Explanations** (parked, not built: PRD §6.1; marked here 2026-12-12)
 
 - FR-15 (S3): Mock LLM Mode. One setting replaces the model with tag rules (a fixed map from Polymarket's event tags to Domains) and templates; on by default without a key; FR-19 and FR-23 tests pass without a key.
 - FR-19 (S3): Classify Markets into politics, sports, crypto, macro, other. Each Market classified once, stored with source and date, reused; re-classifying is deliberate. 50 hand labels committed before any model output, never edited; ≥ 80% agreement `[ASSUMPTION]` for the model (if Haiku 5.5 misses, a larger model is tried and both reported); tag rules checked on other Markets. Failures: at most 3 tries per Market; an answer outside the five Domains is never stored; a Wallet with an unlabelled Market gets "Domains are not available: the language model did not answer." instead of the table (never *Other* by default; Edvard, 2026-11-18). Cost: one call per Market, stored; README shows the count and a cost estimate.
@@ -133,7 +133,7 @@ Stage marks as in EXPERIENCE.md. A page or element of a later stage is absent un
 - UX-DR4: Top bar on every page: logo and serif brand linking to *Check a wallet*; section links *Check a wallet* (S1) and *Scan wallets* (S2, absent until built), active one in accent with underline; theme toggle; Offline pill when Offline Mode is on. Below 640 px links wrap and tools move to their own row.
 - UX-DR5: "Skip to content" as the first Tab stop on every page.
 - UX-DR6: Logo and favicon from `mockups/logo/` (one colour, 32 px in the top bar, 16 px favicon that switches to the dark-theme blue).
-- UX-DR7: Every surface has its own URL (`/`, `/wallet/0x…`, `/scans`, `/scans/<id>/watchlist`, `/hold-up`, `/copy-test`); unknown or malformed addresses show *Page not found* with a link to *Check a wallet*; browser back always works.
+- UX-DR7: Every surface has its own URL (`/`, `/wallet/0x…`, `/scans`, `/scans/<id>/watchlist`, `/scans/<id>/hold-up`, `/scans/<id>/copy-test`; the last two were written `/hold-up` and `/copy-test` here until 2026-12-12, the app has had them under their Scan since Stories 5.2 and 6.4, as EXPERIENCE.md says); unknown or malformed addresses show *Page not found* with a link to *Check a wallet*; browser back always works.
 - UX-DR8: Page titles per surface, page name first ("Check a wallet · LiquidOracle", "Verdict · 0x7c3a…d3f5 · LiquidOracle", Scan pages with the Cut-off Date); page declares English; one main heading, headings in order; focus moves to the main heading on page change.
 - UX-DR9: Interaction states: only clickable things react; hover and keyboard focus look the same plus the focus ring (2 px accent, 3 px offset); 120 ms transitions; buttons lift 1 px; one primary button per page; buttons never disabled in a way that drops focus.
 - UX-DR10: Responsive: the three breakpoints' behaviour from EXPERIENCE.md; usable at 200% zoom and 320 px wide without sideways page scrolling; wide tables scroll inside a focusable, named scroll area.
@@ -1344,6 +1344,8 @@ How it went (2026-11-30): the plan commit with the reporting rule was pushed at 
 
 ## Epic 7: Where is the edge? Domain Verdicts
 
+**Parked, not built** (Edvard, 2026-11-20 and 2026-11-30; PRD §6.1). None of the stories below was started. They are kept as planned, for a later version; "the user sees" below describes the plan, not the app. (Marked here 2026-12-12.)
+
 The user sees a Domain table on the Verdict page, with or without a model key. Stage 3 is likely to be partial, so its stories are ordered so that stopping after any one still leaves something that works and can be demoed, and no story only makes sense once a later one lands (Edvard, 2026-10-24).
 
 ### Story 7.1: Domain Verdicts with tag labels
@@ -1416,6 +1418,8 @@ So that the Domain table is trustworthy when a key is set.
 **If stage 3 stops here:** the same table with model labels and a measured agreement rate; without a key it falls back to Story 7.1.
 
 ## Epic 8: Bots and plain-language explanations
+
+**Parked, not built** (Edvard, 2026-11-20 and 2026-11-30; PRD §6.1). None of the stories below was started. They are kept as planned, for a later version; "the user sees" below describes the plan, not the app. (Marked here 2026-12-12.)
 
 The user sees a market-maker Flag where it applies and a checked Explanation of at most 60 words. Ordered by the same stop-anywhere rule as Epic 7. If time runs short, Story 8.3 slips first, then 8.2; Story 8.1 is cheap pure rules and goes last (Edvard, 2026-10-24).
 
