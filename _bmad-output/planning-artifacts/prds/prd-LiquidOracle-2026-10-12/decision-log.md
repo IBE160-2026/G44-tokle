@@ -364,3 +364,24 @@ Every line of `prd.md` as it stood before the 2026-11-18 update (commit 8bc5384)
 > - §8: requests are paced at no more than 5 per second (untested above one every 1.5 seconds).
 >
 > - §3, §4.5 FR-18: the Spread Allowance is half a cent (0.005) per share; measured in large liquid Markets only.
+
+## Last tidy-up before the repository locks (2026-12-12)
+
+Text only: the code has been frozen since 1 December. Edvard's words are quoted.
+
+**The price route is retired (FR-18c, FR-12, §0, §9 Q3).** Found by the AI while sorting the open points: the daily route check had failed on 10 December ("the answer changed") and passed again on 11 December, because it only reports a change once. Asked on 12 December, the old route answered HTTP 410, "CLOB price history has been retired". One request through the app's own client for the check's hour on 1 July 2025 was sent on to the replacement route and came back with no points. **Decision (Edvard, 2026-12-12, "1 yes", the AI's recommendation):** a dated note in the README and the PRD, nothing else. Not done, and why: no code after the freeze; the fallback pool has no code that reads it (FR-18c's note of 30 November); no new live Copy Test was run to see what the page says.
+
+**The teacher's two reflection questions (PRD feedback of 12 November, section 7).** No answer to them is written in this repository: the reflection report is handed in separately (SM-5). **Decision (Edvard, 2026-12-12, "2b"):** the open point is closed without an answer here (the AI had recommended a short answer in the report).
+
+**Small faults and one undecided rule go in the README (Edvard, 2026-12-12, "3 yes", "4a", the AI's recommendations):** four small faults a reader can run into, found in reviews and not fixed before the freeze, and the fact that Own Fees on shares later sold count in full, which was never decided (open since Story 2.7).
+
+**Left as they are (Edvard, 2026-12-12, "5 leave, 6 leave"):** Docker Desktop on Windows and macOS stays untried, as the README says; the architecture's deployment diagram is not redrawn for the container. Also his, the same day: the teacher's `technology.md` in the architecture folder is left alone ("leave technology.md alone").
+
+**The PRD read against the app (Edvard, 2026-12-12: "read the whole prd next to the app too, the copy test bit n the top wallets part feel a bit old").** What the AI changed, each marked with the date in the PRD:
+- §2.2 said "There is no "top wallets" list; the user asks about one wallet at a time", written for stage 1. It now says what a Scan and its Watchlist are and are not.
+- FR-3 said "the Wallet split, merged or converted shares in that Market". Since Story 2.4 (Edvard, 2026-11-21) a conversion leaves out every Market of its negative-risk event; the line now says so. Open since Story 2.7.
+- FR-16 got the limit measured on the live Scan (what "the top Wallets" came to) and the luck line's wording below 100 Wallets (Edvard, 2026-11-26), which the app has had since Story 4.5.
+- FR-18a notes that the page gives the Spread Allowance's limit without the two measured figures.
+- SM-5 said "The reflection report, part 2 of the exam, is still to be written." **Decision (Edvard, 2026-12-10):** "we change it in the last tidy up so it says the report was handed in separately"; on 12 December, the report not yet handed in: "go with is handed in separately".
+
+Everything else the AI compared (the page texts of FR-1, FR-8 to FR-11, FR-14, FR-16 to FR-18, the page addresses, the Watchlist's order) matched the app.
